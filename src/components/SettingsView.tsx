@@ -306,20 +306,7 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
 
         {/* Right pane */}
         <div className="relative flex min-w-0 flex-1 flex-col">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="关闭设置"
-            title="返回聊天"
-            className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded text-[var(--wx-icon)] hover:opacity-70 z-10"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-              <line x1="5" y1="5" x2="19" y2="19" />
-              <line x1="19" y1="5" x2="5" y2="19" />
-            </svg>
-          </button>
-
-          <div className="slim-scroll flex-1 overflow-y-auto px-8 pt-6 pb-24">
+          <div className="slim-scroll flex-1 overflow-y-auto px-8 pt-4 pb-24">
             {loading ? (
               <div className="py-20 text-center text-xs text-[var(--wx-muted)]">正在加载…</div>
             ) : cat === "model" ? (
@@ -466,6 +453,18 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
                 {saveMsg.text}
               </span>
             )}
+            <button
+              type="button"
+              onClick={onBack}
+              className="rounded-[4px] border px-5 py-1.5 text-[13px] transition hover:opacity-80"
+              style={{
+                background: "var(--wx-btn-bg)",
+                color: "var(--wx-text)",
+                borderColor: "var(--wx-btn-border)",
+              }}
+            >
+              关闭
+            </button>
             <button
               type="button"
               onClick={() => void handleSave()}

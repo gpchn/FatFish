@@ -56,3 +56,6 @@ export const testConnection = (
 
 export const notifyWindowFocused = (): Promise<void> =>
   invoke("on_window_focused");
+
+export const openSettingsWindow = (): Promise<void> =>
+  invoke("open_settings");

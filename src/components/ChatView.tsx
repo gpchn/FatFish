@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import avatarUrl from "../assets/avatar.png";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
@@ -164,7 +165,42 @@ export default function ChatView({
 }: Props) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
+  const [pinned, setPinned] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const w = getCurrentWindow();
+    w.isMaximized().then(setMaximized).catch(() => {});
+    const un = w.onResized(() => {
+      w.isMaximized().then(setMaximized).catch(() => {});
+    });
+    return () => {
+      un.then((f) => f()).catch(() => {});
+    };
+  }, []);
+
+  async function togglePin() {
+    const w = getCurrentWindow();
+    const next = !pinned;
+    try {
+      await w.setAlwaysOnTop(next);
+      setPinned(next);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function toggleMax() {
+    const w = getCurrentWindow();
+    try {
+      await w.toggleMaximize();
+      const m = await w.isMaximized();
+      setMaximized(m);
+    } catch {
+      /* ignore */
+    }
+  }
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -214,9 +250,78 @@ export default function ChatView({
 
   return (
     <div
-      className="flex h-full w-full overflow-hidden text-[var(--wx-text)]"
+      className="flex h-full w-full flex-col overflow-hidden text-[var(--wx-text)]"
       style={{ background: "var(--wx-chat)" }}
     >
+      {/* 0. Custom frameless window bar (pin / minimize / maximize / close) */}
+      <div
+        data-tauri-drag-region
+        className="flex h-[30px] shrink-0 items-center justify-between pl-3 pr-0 select-none"
+        style={{ background: "var(--wx-chat)" }}
+      >
+        <span data-tauri-drag-region className="text-[11px] text-[var(--wx-muted)]">
+          {""}
+        </span>
+        <div className="flex h-full items-center">
+          <button
+            type="button"
+            onClick={() => void togglePin()}
+            title={pinned ? "取消窗口置顶" : "窗口置顶"}
+            aria-label="窗口置顶"
+            className={`flex h-full w-11 items-center justify-center transition ${
+              pinned ? "text-[#07c160]" : "text-[var(--wx-icon)] hover:bg-black/10"
+            }`}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 17v5" />
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={() => void getCurrentWindow().minimize()}
+            title="最小化"
+            aria-label="最小化"
+            className="flex h-full w-11 items-center justify-center text-[var(--wx-icon)] transition hover:bg-black/10"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={() => void toggleMax()}
+            title={maximized ? "向下还原" : "最大化"}
+            aria-label="最大化"
+            className="flex h-full w-11 items-center justify-center text-[var(--wx-icon)] transition hover:bg-black/10"
+          >
+            {maximized ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <rect x="7" y="7" width="12" height="12" rx="1" />
+                <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <rect x="4.5" y="4.5" width="15" height="15" rx="1" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void getCurrentWindow().close()}
+            title="关闭到托盘"
+            aria-label="关闭"
+            className="flex h-full w-11 items-center justify-center text-[var(--wx-icon)] transition hover:bg-[#e81123] hover:text-white"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <line x1="5" y1="5" x2="19" y2="19" />
+              <line x1="19" y1="5" x2="5" y2="19" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
       {/* 1. Far-left rail */}
       <aside
         className="flex w-[54px] shrink-0 flex-col items-center justify-between py-3.5 select-none"
@@ -428,6 +533,13 @@ export default function ChatView({
                     <circle cx="15" cy="9.5" r="0.8" fill="currentColor" />
                   </svg>
                 </button>
+                <button type="button" title="收藏/小程序" className="hover:opacity-75">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                    <line x1="12" y1="22.08" x2="12" y2="12" />
+                  </svg>
+                </button>
                 <button type="button" title="文件" className="hover:opacity-75">
                   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
                     <path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z" />
@@ -477,6 +589,7 @@ export default function ChatView({
             </div>
           </div>
         </footer>
+      </div>
       </div>
     </div>
   );

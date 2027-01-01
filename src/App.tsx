@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import ChatView from "./components/ChatView";
 import type { DisplayMsg, DisplayRole, ThemeMode } from "./components/ChatView";
 import SettingsView from "./components/SettingsView";
@@ -10,6 +11,7 @@ import {
   sendMessage,
   listMessages,
   notifyWindowFocused,
+  openSettingsWindow,
 } from "./lib/tauri";
 import type { MessageRow } from "./types";
 
@@ -18,10 +20,11 @@ interface QueuedItem {
   content: string;
 }
 
-/** Natural pause before sending `nextText`, scaled by character count. */
+const IS_SETTINGS_WINDOW =
+  new URLSearchParams(window.location.search).get("window") === "settings";
+
 function naturalPauseMs(nextText: string): number {
   const chars = Array.from(nextText).length;
-  // ~0.12s per character + small think buffer; clamp to [0.6s, 3.5s].
   return Math.min(3500, Math.max(600, 450 + chars * 120));
 }
 
@@ -29,29 +32,78 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export default function App() {
-  const [view, setView] = useState<"chat" | "settings">("chat");
-  const [messages, setMessages] = useState<DisplayMsg[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [typing, setTyping] = useState(false); // true only between bubbles
+function useThemeSync() {
   const [theme, setTheme] = useState<ThemeMode>(() =>
     localStorage.getItem("wx-theme") === "light" ? "light" : "dark"
   );
-
   useEffect(() => {
-    localStorage.setItem("wx-theme", theme);
-  }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((t) => (t === "dark" ? "light" : "dark"));
+    const sync = () =>
+      setTheme(localStorage.getItem("wx-theme") === "light" ? "light" : "dark");
+    window.addEventListener("storage", sync);
+    window.addEventListener("focus", sync);
+    const timer = window.setInterval(sync, 1500);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("focus", sync);
+      window.clearInterval(timer);
+    };
   }, []);
+  return theme;
+}
 
-  // Playback queue so we control display rhythm on the client.
+function SettingsWindowRoot() {
+  const theme = useThemeSync();
+  const win = getCurrentWindow();
+  return (
+    <div className={`flex h-full flex-col ${theme === "dark" ? "wx-dark" : "wx-light"}`}>
+      {/* Frameless custom title bar with drag region and single top-right close X */}
+      <div
+        data-tauri-drag-region
+        className="flex h-8 shrink-0 items-center justify-end pr-2 select-none"
+        style={{ background: "var(--wx-chat)" }}
+      >
+        <button
+          type="button"
+          onClick={() => void win.hide()}
+          title="关闭"
+          aria-label="关闭"
+          className="flex h-7 w-8 items-center justify-center rounded text-[var(--wx-icon)] transition hover:bg-black/20 hover:text-[var(--wx-text)]"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <line x1="5" y1="5" x2="19" y2="19" />
+            <line x1="19" y1="5" x2="5" y2="19" />
+          </svg>
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <SettingsView onBack={() => void win.hide()} />
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [messages, setMessages] = useState<DisplayMsg[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const theme = useThemeSync();
+
+  const [themeLocal, setThemeLocal] = useState<ThemeMode>(theme);
+  useEffect(() => setThemeLocal(theme), [theme]);
+
   const queueRef = useRef<QueuedItem[]>([]);
   const doneRef = useRef(false);
   const playingRef = useRef(false);
   const emittedInTurnRef = useRef(0);
   const busyRef = useRef(false);
+
+  const toggleTheme = useCallback(() => {
+    setThemeLocal((t) => {
+      const next = t === "dark" ? "light" : "dark";
+      localStorage.setItem("wx-theme", next);
+      return next;
+    });
+  }, []);
 
   const finishTurnIfDrained = useCallback(() => {
     if (queueRef.current.length === 0 && doneRef.current) {
@@ -74,24 +126,18 @@ export default function App() {
               setTyping(false);
               finishTurnIfDrained();
             }
-            // Queue temporarily empty -> AI is thinking; show NO typing indicator.
             break;
           }
-
           if (item.role !== "assistant") {
             setTyping(false);
             setMessages((ms) => [...ms, { role: item.role, content: item.content, ts: Date.now() }]);
             continue;
           }
-
-          // Inter-bubble pause proportional to next bubble length (never before 1st bubble).
           if (emittedInTurnRef.current > 0) {
-            const pause = naturalPauseMs(item.content);
             setTyping(true);
-            await sleep(pause);
+            await sleep(naturalPauseMs(item.content));
             setTyping(false);
           }
-
           setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
           emittedInTurnRef.current += 1;
         }
@@ -104,13 +150,6 @@ export default function App() {
 
   const enqueue = useCallback(
     (item: QueuedItem) => {
-      // A brand-new turn (e.g. proactive message when idle) resets counters.
-      if (!busyRef.current && queueRef.current.length === 0 && doneRef.current) {
-        emittedInTurnRef.current = 0;
-        doneRef.current = false;
-        busyRef.current = true;
-        setBusy(true);
-      }
       queueRef.current.push(item);
       pump();
     },
@@ -118,6 +157,7 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (IS_SETTINGS_WINDOW) return;
     let cancelled = false;
     const unsubs: Array<() => void> = [];
 
@@ -138,7 +178,6 @@ export default function App() {
         /* ignore */
       }
 
-      // Intentionally ignore backend chat:typing events; rhythm is client-side.
       const regs = await Promise.all([
         listenBubble((e) => {
           if (cancelled) return;
@@ -160,11 +199,8 @@ export default function App() {
           finishTurnIfDrained();
         }),
       ]);
-      if (cancelled) {
-        regs.forEach((f) => f());
-      } else {
-        unsubs.push(...regs);
-      }
+      if (cancelled) regs.forEach((f) => f());
+      else unsubs.push(...regs);
     })();
 
     return () => {
@@ -174,6 +210,7 @@ export default function App() {
   }, [enqueue, pump, finishTurnIfDrained]);
 
   useEffect(() => {
+    if (IS_SETTINGS_WINDOW) return;
     const onFocus = () => {
       notifyWindowFocused().catch(() => {});
     };
@@ -202,22 +239,21 @@ export default function App() {
     }
   }, [pump]);
 
+  if (IS_SETTINGS_WINDOW) {
+    return <SettingsWindowRoot />;
+  }
+
   return (
-    <div className={`h-full ${theme === "dark" ? "wx-dark" : "wx-light"}`}>
-      <div className={view === "chat" ? "h-full" : "hidden"}>
-        <ChatView
-          messages={messages}
-          busy={busy}
-          typing={typing}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onSend={(t) => void handleSend(t)}
-          onOpenSettings={() => setView("settings")}
-        />
-      </div>
-      {view === "settings" && (
-        <SettingsView onBack={() => setView("chat")} />
-      )}
+    <div className={`h-full ${themeLocal === "dark" ? "wx-dark" : "wx-light"}`}>
+      <ChatView
+        messages={messages}
+        busy={busy}
+        typing={typing}
+        theme={themeLocal}
+        onToggleTheme={toggleTheme}
+        onSend={(t) => void handleSend(t)}
+        onOpenSettings={() => void openSettingsWindow()}
+      />
     </div>
   );
 }

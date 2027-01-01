@@ -82,7 +82,8 @@ pub fn run() {
             commands::get_config,
             commands::save_config,
             commands::test_connection,
-            commands::on_window_focused
+            commands::on_window_focused,
+            commands::open_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running FatFish");

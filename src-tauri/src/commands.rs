@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::chat::Origin;
 use crate::{chat, llm, memory, settings::AppConfig, AppState};
@@ -99,6 +99,16 @@ pub fn on_window_focused(app: AppHandle, state: State<'_, AppState>) {
     });
 }
 
-// Ensure AtomicBool import is used consistently.
+#[tauri::command]
+pub fn open_settings(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.center();
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+// Keep AtomicBool import used.
 #[allow(dead_code)]
 fn _unused(_b: &AtomicBool) {}
