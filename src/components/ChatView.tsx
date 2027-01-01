@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import avatarUrl from "../assets/avatar.png";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
 
@@ -17,9 +18,12 @@ interface Props {
 
 function PeerAvatar() {
   return (
-    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[#d6dee8] text-xs font-semibold text-[#5b6b7c] select-none">
-      AI
-    </div>
+    <img
+      src={avatarUrl}
+      alt="对方头像"
+      draggable={false}
+      className="h-8 w-8 shrink-0 rounded-[4px] bg-white object-cover select-none"
+    />
   );
 }
 
