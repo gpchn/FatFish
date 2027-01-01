@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import avatarUrl from "../assets/avatar.png";
+import ChatInfoPanel from "./ChatInfoPanel";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
 
@@ -20,6 +21,7 @@ interface Props {
   onToggleTheme: () => void;
   onSend: (text: string) => void;
   onOpenSettings: () => void;
+  onClearLocal: () => void;
 }
 
 const S = 1.7;
@@ -162,6 +164,7 @@ export default function ChatView({
   onToggleTheme,
   onSend,
   onOpenSettings,
+  onClearLocal,
 }: Props) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
@@ -221,16 +224,15 @@ export default function ChatView({
     return lastMsg.content.replace(/\s+/g, " ").slice(0, 22);
   }, [lastMsg]);
 
-  const timeDividers = useMemo(() => {
-    const show = new Set<number>();
-    let prev: number | undefined;
-    messages.forEach((m, i) => {
-      if (!m.ts) return;
-      if (prev === undefined || m.ts - prev > 5 * 60 * 1000) show.add(i);
-      prev = m.ts;
-    });
-    return show;
-  }, [messages]);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const visibleMessages = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!searchOpen || !q) return messages;
+    return messages.filter((m) => m.content.includes(q));
+  }, [messages, searchOpen, searchQuery]);
 
   function handleSend() {
     const t = input.trim();
@@ -450,8 +452,9 @@ export default function ChatView({
         </div>
       </aside>
 
-      {/* 3. Main chat pane */}
-      <div className="flex min-w-0 flex-1 flex-col" style={{ background: "var(--wx-chat)" }}>
+      {/* 3. Main chat pane + optional right info drawer */}
+      <div className="flex min-w-0 flex-1" style={{ background: "var(--wx-chat)" }}>
+      <div className="flex min-w-0 flex-1 flex-col">
         <header
           className="flex h-[48px] shrink-0 items-center justify-between px-5"
           style={{ background: "var(--wx-header)" }}
@@ -479,9 +482,9 @@ export default function ChatView({
             </button>
             <button
               type="button"
-              onClick={onOpenSettings}
-              title="更多"
-              aria-label="更多"
+              onClick={() => setInfoOpen((v) => !v)}
+              title="聊天信息"
+              aria-label="聊天信息"
               className="flex h-8 w-9 items-center justify-center rounded text-[var(--wx-icon)] hover:opacity-75"
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
@@ -494,18 +497,25 @@ export default function ChatView({
         </header>
 
         <main ref={scrollRef} className="slim-scroll flex-1 space-y-4 overflow-y-auto py-4">
-          {messages.length === 0 && (
-            <div className="mt-24 text-center text-xs text-[var(--wx-time)]">开始聊天吧</div>
+          {visibleMessages.length === 0 && (
+            <div className="mt-24 text-center text-xs text-[var(--wx-time)]">
+              {searchOpen && searchQuery.trim() ? "没有找到相关聊天内容" : "开始聊天吧"}
+            </div>
           )}
 
-          {messages.map((m, i) => (
-            <div key={`${i}-${m.role}`} className="space-y-4">
-              {timeDividers.has(i) && (
-                <div className="text-center text-[12px] text-[var(--wx-time)]">{fmtTime(m.ts)}</div>
-              )}
-              <Bubble role={m.role} content={m.content} />
-            </div>
-          ))}
+          {visibleMessages.map((m, i) => {
+            const prevTs = i > 0 ? visibleMessages[i - 1].ts : undefined;
+            const showTime =
+              !!m.ts && (i === 0 || !prevTs || m.ts - prevTs > 5 * 60 * 1000);
+            return (
+              <div key={`${i}-${m.role}`} className="space-y-4">
+                {showTime && (
+                  <div className="text-center text-[12px] text-[var(--wx-time)]">{fmtTime(m.ts)}</div>
+                )}
+                <Bubble role={m.role} content={m.content} />
+              </div>
+            );
+          })}
         </main>
 
         {/* Bottom composer: bordered rounded box like screenshot */}
@@ -593,6 +603,21 @@ export default function ChatView({
             </div>
           </div>
         </footer>
+      </div>
+      {infoOpen && (
+        <ChatInfoPanel
+          searchOpen={searchOpen}
+          onToggleSearch={() => {
+            setSearchOpen((v) => {
+              if (v) setSearchQuery("");
+              return !v;
+            });
+          }}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onCleared={onClearLocal}
+        />
+      )}
       </div>
       </div>
     </div>

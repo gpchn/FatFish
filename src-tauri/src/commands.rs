@@ -100,6 +100,16 @@ pub fn on_window_focused(app: AppHandle, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+pub fn clear_chat_history(state: State<'_, AppState>) -> Result<(), String> {
+    let conn = state.db.lock().unwrap();
+    conn.execute("DELETE FROM messages", [])
+        .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM message_embeddings", [])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn open_settings(app: AppHandle) {
     if let Some(win) = app.get_webview_window("settings") {
         let _ = win.center();

@@ -218,6 +218,15 @@ export default function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
+  const handleClearLocal = useCallback(() => {
+    queueRef.current = [];
+    doneRef.current = true;
+    setMessages([]);
+    setTyping(false);
+    setBusy(false);
+    busyRef.current = false;
+  }, []);
+
   const handleSend = useCallback(async (text: string) => {
     const t = text.trim();
     if (!t || busyRef.current) return;
@@ -253,6 +262,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onSend={(t) => void handleSend(t)}
         onOpenSettings={() => void openSettingsWindow()}
+        onClearLocal={handleClearLocal}
       />
     </div>
   );

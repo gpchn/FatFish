@@ -59,3 +59,6 @@ export const notifyWindowFocused = (): Promise<void> =>
 
 export const openSettingsWindow = (): Promise<void> =>
   invoke("open_settings");
+
+export const clearChatHistory = (): Promise<void> =>
+  invoke("clear_chat_history");

@@ -83,7 +83,8 @@ pub fn run() {
             commands::save_config,
             commands::test_connection,
             commands::on_window_focused,
-            commands::open_settings
+            commands::open_settings,
+            commands::clear_chat_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running FatFish");
