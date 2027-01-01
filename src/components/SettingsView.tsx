@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ConfigInput, ConfigView } from "../types";
 import { getConfig, saveConfig, testConnection } from "../lib/tauri";
+import LogViewer from "./LogViewer";
 
 type FormState = Record<keyof ConfigView, string>;
-type Category = "model" | "general" | "about";
+type Category = "model" | "general" | "logs" | "about";
 
 const DEFAULT_FORM: FormState = {
   chat_base_url: "",
@@ -23,9 +24,10 @@ const DEFAULT_FORM: FormState = {
   autonomy_enabled: "1",
   daily_token_budget: "200000",
   interests: "",
+  msg_toast_enabled: "0",
 };
 
-type IconKind = "model" | "gear" | "info" | "moon" | "sun";
+type IconKind = "model" | "gear" | "info" | "logs";
 
 function MenuIcon({ kind }: { kind: IconKind }) {
   const common = {
@@ -54,6 +56,14 @@ function MenuIcon({ kind }: { kind: IconKind }) {
       <svg {...common}>
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+    );
+  }
+  if (kind === "logs") {
+    return (
+      <svg {...common}>
+        <polyline points="4 17 10 11 4 5" />
+        <line x1="12" y1="19" x2="20" y2="19" />
       </svg>
     );
   }
@@ -270,6 +280,7 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
   const menu: { id: Category; label: string; icon: IconKind }[] = [
     { id: "model", label: "模型接口", icon: "model" },
     { id: "general", label: "通用", icon: "gear" },
+    { id: "logs", label: "运行日志", icon: "logs" },
     { id: "about", label: "关于", icon: "info" },
   ];
 
@@ -306,6 +317,11 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
 
         {/* Right pane */}
         <div className="relative flex min-w-0 flex-1 flex-col">
+          {cat === "logs" ? (
+            <div className="min-h-0 flex-1">
+              <LogViewer />
+            </div>
+          ) : (
           <div className="slim-scroll flex-1 overflow-y-auto px-8 pt-4 pb-24">
             {loading ? (
               <div className="py-20 text-center text-xs text-[var(--wx-muted)]">正在加载…</div>
@@ -404,7 +420,10 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
                     <span>分钟</span>
                   </div>
                 </Row>
-                <Row label="重要消息桌面通知" desc="提醒和重要的任务汇报弹 Windows 通知" last>
+                <Row label="新消息 Toast 通知" desc="大肥鱼回复时弹 Windows 通知（多条合并为一条）">
+                  <Switch on={form.msg_toast_enabled === "1"} onChange={(v) => set("msg_toast_enabled", v ? "1" : "0")} />
+                </Row>
+                <Row label="重要消息桌面通知" desc="到点提醒弹 Windows 通知" last>
                   <Switch on={form.toast_enabled === "1"} onChange={(v) => set("toast_enabled", v ? "1" : "0")} />
                 </Row>
 
@@ -439,8 +458,10 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
               </>
             )}
           </div>
+          )}
 
           {/* Sticky save bar */}
+          {cat !== "logs" && (
           <div
             className="absolute bottom-0 left-0 right-0 flex items-center justify-end gap-3 border-t px-6 py-2.5"
             style={{
@@ -474,6 +495,7 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
               {saving ? "保存中…" : "保存"}
             </button>
           </div>
+          )}
         </div>
       </div>
     </div>

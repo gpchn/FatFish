@@ -219,6 +219,12 @@ pub async fn run_turn(
         return;
     }
 
+    crate::logs::write(
+        "info",
+        "聊天",
+        format!("收到用户消息（{} 字）", user_query.as_ref().map(|s| s.chars().count()).unwrap_or(0)),
+        user_query.clone().unwrap_or_default(),
+    );
     events::emit_typing(&app, true);
 
     // Embed the query before taking the DB lock (no await while holding MutexGuard).
@@ -250,6 +256,7 @@ pub async fn run_turn(
 
     let mut bubble_index = 0usize;
     let mut last_text = String::new();
+    let mut spoken: Vec<String> = Vec::new();
 
     for _round in 0..6 {
         let (text, action_seg, next_index) = stream_round(
@@ -264,6 +271,7 @@ pub async fn run_turn(
         .await;
         bubble_index = next_index;
         if !text.is_empty() {
+            spoken.push(text.clone());
             last_text = text.clone();
         }
         match action_seg {
@@ -281,7 +289,7 @@ pub async fn run_turn(
                     match result {
                         Ok(r) => {
                             let short: String = r.chars().take(1500).collect();
-                            messages.push(llm::ChatMsg::user(format!("【工具结果】{short}\n（请像平时一样拆成短气泡回复对方）")));
+                            messages.push(llm::ChatMsg::user(format!("【工具结果】{short}\n（请用简短口语直接回答，不必拆多条）")));
                             continue;
                         }
                         Err(e) => {
@@ -295,6 +303,13 @@ pub async fn run_turn(
             }
             None => break,
         }
+    }
+
+    if cfg.msg_toast_on() && !spoken.is_empty() {
+        use tauri_plugin_notification::NotificationExt;
+        let joined = spoken.join(" ");
+        let body: String = joined.chars().take(140).collect();
+        let _ = app.notification().builder().title("大肥鱼").body(&body).show();
     }
 
     events::emit_typing(&app, false);

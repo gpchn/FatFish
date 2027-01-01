@@ -174,6 +174,33 @@ pub async fn execute(
     data_dir: &Path,
     db: &Arc<Mutex<Connection>>,
 ) -> Result<String, String> {
+    let start = std::time::Instant::now();
+    crate::logs::write("tool", "工具", format!("调用工具 {action}"), format!("参数：{v}"));
+    let r = execute_inner(action, v, data_dir, db).await;
+    let ms = start.elapsed().as_millis();
+    match &r {
+        Ok(s) => crate::logs::write(
+            "tool",
+            "工具",
+            format!("{action} 完成 · {ms}ms"),
+            format!("参数：{v}\n\n结果：{s}"),
+        ),
+        Err(e) => crate::logs::write(
+            "error",
+            "工具",
+            format!("{action} 失败 · {e}"),
+            format!("参数：{v}\n\n错误：{e}"),
+        ),
+    }
+    r
+}
+
+async fn execute_inner(
+    action: &str,
+    v: &Value,
+    data_dir: &Path,
+    db: &Arc<Mutex<Connection>>,
+) -> Result<String, String> {
     match action {
         "web_search" => web_search(s_field(v, "query")).await,
         "fetch_page" => fetch_page(s_field(v, "url")).await,

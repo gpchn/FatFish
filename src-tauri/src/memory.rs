@@ -169,6 +169,12 @@ pub async fn update_memory(
                 }
                 facts.truncate(4);
                 facts.dedup();
+                crate::logs::write(
+                    "info",
+                    "记忆",
+                    format!("本轮记忆提取到 {} 条候选事实", facts.len()),
+                    format!("候选事实：\n{}", facts.join("\n")),
+                );
                 if !facts.is_empty() {
                     if let Ok(embs) = llm::embed(&cfg.embed_endpoint(), &facts).await {
                         let conn = db_arc.lock().unwrap();

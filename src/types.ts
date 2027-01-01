@@ -27,6 +27,7 @@ export interface ConfigView {
   autonomy_enabled: string;
   daily_token_budget: string;
   interests: string;
+  msg_toast_enabled: string;
 }
 
 export interface ConfigInput {
@@ -47,6 +48,7 @@ export interface ConfigInput {
   autonomy_enabled?: string;
   daily_token_budget?: string;
   interests?: string;
+  msg_toast_enabled?: string;
 }
 
 export interface BubbleEvent {

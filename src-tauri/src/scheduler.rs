@@ -103,6 +103,7 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
                         db::add_message(&conn, "assistant", "proactive", &msg, now_ms());
                     }
                     events::emit_bubble(&app, &msg, i, "proactive", true);
+                    crate::logs::write("info", "提醒", format!("交付到点提醒：{}", r.text), String::new());
                     i += 1;
                     if toasts_on {
                         let _ = app.notification().builder().title("提醒").body(&r.text).show();
@@ -125,16 +126,25 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
                 db::get_meta_i64(&conn, "next_life_ts").unwrap_or(now_ms() + 30 * 60_000),
             )
         };
-        if !cfg.autonomy_on() || !cfg.chat_ready() || !cfg.embed_ready() || in_night(&cfg) {
-            schedule_next(&db, cfg.min_interval_mins());
-            continue;
-        }
         if now_ms() < due_ts {
             continue;
         }
         schedule_next(&db, cfg.min_interval_mins());
 
+        if !cfg.autonomy_on() || !cfg.chat_ready() || !cfg.embed_ready() || in_night(&cfg) {
+            let why = if !cfg.autonomy_on() {
+                "自主生活开关已关闭"
+            } else if !cfg.chat_ready() || !cfg.embed_ready() {
+                "模型或 embedding 尚未配置完整"
+            } else {
+                "夜间免打扰时段"
+            };
+            crate::logs::write("info", "自主生活", format!("本轮跳过自主探索：{why}"), format!("已到计划时间，但因「{why}」跳过。"));
+            continue;
+        }
+
         if budget_left(&db, cfg.daily_budget()) < 2000 {
+            crate::logs::write("info", "自主生活", "本轮跳过自主探索：今日自主 token 预算已用完", format!("每日预算上限 {}", cfg.daily_budget()));
             continue;
         }
 
@@ -154,6 +164,12 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
             topics[idx].clone()
         };
 
+        crate::logs::write(
+            "info",
+            "自主生活",
+            format!("开始一轮自主生活：话题「{topic}」（今日剩余预算约 {} token）", budget_left(&db, cfg.daily_budget())),
+            format!("当前兴趣清单：{}\n本次选中：{topic}", topics.join("、")),
+        );
         run_life_activity(&app, &db, &busy, &cfg, &topic).await;
     }
 }
@@ -264,6 +280,13 @@ async fn run_life_activity(
         db::add_message(&conn, "tool", "proactive", &summary, now_ms());
     }
     events::emit_action(app, &summary);
+    let is_silent = final_text.to_uppercase().starts_with("SILENT") || final_text.is_empty();
+    crate::logs::write(
+        "info",
+        "自主生活",
+        format!("探索结束 · {} · ~{}tok", if is_silent { "安静" } else { "已分享" }, tokens_used),
+        format!("动作：{}\n\n输出：\n{final_text}", if action_labels.is_empty() { "无".to_string() } else { action_labels.join(" → ") }),
+    );
 
     let upper = final_text.to_uppercase();
     if !final_text.is_empty() && !upper.starts_with("SILENT") {
@@ -285,6 +308,10 @@ async fn run_life_activity(
         {
             let conn = db.lock().unwrap();
             db::set_meta(&conn, "last_proactive", &now_ms().to_string());
+        }
+        if cfg.msg_toast_on() {
+            let body: String = bubbles.join(" ").chars().take(140).collect();
+            let _ = app.notification().builder().title("大肥鱼").body(&body).show();
         }
         events::emit_done(app);
     }

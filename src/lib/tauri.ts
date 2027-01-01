@@ -62,3 +62,19 @@ export const openSettingsWindow = (): Promise<void> =>
 
 export const clearChatHistory = (): Promise<void> =>
   invoke("clear_chat_history");
+
+export interface LogEntry {
+  id: number;
+  ts: number;
+  level: string;
+  category: string;
+  summary: string;
+  detail: string;
+}
+
+export const getLogs = (limit = 400): Promise<LogEntry[]> =>
+  invoke("get_logs", { limit });
+
+export const clearLogs = (): Promise<void> => invoke("clear_logs");
+
+export const exportLogs = (): Promise<string> => invoke("export_logs");

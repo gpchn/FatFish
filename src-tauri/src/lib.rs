@@ -3,6 +3,7 @@ mod commands;
 mod db;
 mod events;
 mod llm;
+mod logs;
 mod memory;
 mod persona;
 mod scheduler;
@@ -22,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(AppState::new())
         .setup(|app| {
+            logs::init(app.handle().clone());
             let (db_arc, busy_arc) = {
                 let state = app.state::<AppState>();
                 {
@@ -84,7 +86,10 @@ pub fn run() {
             commands::test_connection,
             commands::on_window_focused,
             commands::open_settings,
-            commands::clear_chat_history
+            commands::clear_chat_history,
+            logs::get_logs,
+            logs::clear_logs,
+            logs::export_logs
         ])
         .run(tauri::generate_context!())
         .expect("error while running FatFish");

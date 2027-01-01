@@ -61,6 +61,34 @@ pub async fn chat_stream(
     temperature: f32,
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
+    let start = std::time::Instant::now();
+    let model = endpoint.model.clone();
+    let n = messages.len();
+    let r = chat_stream_inner(endpoint, messages, temperature, |s: &str| on_delta(s)).await;
+    let ms = start.elapsed().as_millis();
+    match &r {
+        Ok(t) => crate::logs::write(
+            "llm",
+            "模型",
+            format!("流式对话 {model} 完成 · {ms}ms · 输出 {} 字", t.chars().count()),
+            format!("模型：{model}\n上下文条数：{n} · 温度：{temperature}\n\n回复内容：\n{}", t.chars().take(1500).collect::<String>()),
+        ),
+        Err(e) => crate::logs::write(
+            "error",
+            "模型",
+            format!("流式对话 {model} 失败（{ms}ms）：{e}"),
+            format!("模型：{model}\n错误：{e}"),
+        ),
+    }
+    r
+}
+
+async fn chat_stream_inner(
+    endpoint: &Endpoint,
+    messages: &[ChatMsg],
+    temperature: f32,
+    mut on_delta: impl FnMut(&str),
+) -> Result<String, String> {
     let resp = client()
         .post(endpoint.chat_url())
         .header("Authorization", format!("Bearer {}", endpoint.api_key))
@@ -115,6 +143,36 @@ pub async fn chat_stream(
 }
 
 pub async fn chat_complete(
+    endpoint: &Endpoint,
+    messages: &[ChatMsg],
+    temperature: f32,
+    max_tokens: Option<u32>,
+) -> Result<String, String> {
+    let start = std::time::Instant::now();
+    let model = endpoint.model.clone();
+    let n = messages.len();
+    let last = messages.last().map(|m| m.content.as_str()).unwrap_or("");
+    let last_short: String = last.chars().take(160).collect();
+    let r = chat_complete_inner(endpoint, messages, temperature, max_tokens).await;
+    let ms = start.elapsed().as_millis();
+    match &r {
+        Ok(t) => crate::logs::write(
+            "llm",
+            "模型",
+            format!("后台调用 {model} 完成 · {ms}ms · 输出 {} 字", t.chars().count()),
+            format!("模型：{model}\n上下文条数：{n} · 温度：{temperature}\n\n最近输入：\n{last_short}\n\n回复：\n{}", t.chars().take(1500).collect::<String>()),
+        ),
+        Err(e) => crate::logs::write(
+            "error",
+            "模型",
+            format!("后台调用 {model} 失败（{ms}ms）：{e}"),
+            format!("模型：{model}\n最近输入：{last_short}\n错误：{e}"),
+        ),
+    }
+    r
+}
+
+async fn chat_complete_inner(
     endpoint: &Endpoint,
     messages: &[ChatMsg],
     temperature: f32,

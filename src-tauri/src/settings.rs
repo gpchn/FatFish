@@ -24,6 +24,7 @@ pub struct AppConfig {
     pub autonomy_enabled: String,
     pub daily_token_budget: String,
     pub interests: String,
+    pub msg_toast_enabled: String,
 }
 
 impl AppConfig {
@@ -47,6 +48,7 @@ impl AppConfig {
             autonomy_enabled: g("autonomy_enabled"),
             daily_token_budget: g("daily_token_budget"),
             interests: g("interests"),
+            msg_toast_enabled: g("msg_toast_enabled"),
         };
         c.apply_defaults();
         c
@@ -74,6 +76,9 @@ impl AppConfig {
         if self.daily_token_budget.trim().is_empty() {
             self.daily_token_budget = "200000".into();
         }
+        if self.msg_toast_enabled.trim().is_empty() {
+            self.msg_toast_enabled = "0".into();
+        }
     }
 
     pub fn save(&self, conn: &Connection) {
@@ -95,6 +100,7 @@ impl AppConfig {
             ("autonomy_enabled", &self.autonomy_enabled),
             ("daily_token_budget", &self.daily_token_budget),
             ("interests", &self.interests),
+            ("msg_toast_enabled", &self.msg_toast_enabled),
         ];
         for (k, v) in pairs {
             db::embed_setting(conn, k, v);
@@ -159,6 +165,10 @@ impl AppConfig {
 
     pub fn toasts_on(&self) -> bool {
         self.toast_enabled.trim() == "1"
+    }
+
+    pub fn msg_toast_on(&self) -> bool {
+        self.msg_toast_enabled.trim() == "1"
     }
 
     pub fn autonomy_on(&self) -> bool {
