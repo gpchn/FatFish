@@ -289,7 +289,7 @@ pub async fn run_turn(
                     match result {
                         Ok(r) => {
                             let short: String = r.chars().take(1500).collect();
-                            messages.push(llm::ChatMsg::user(format!("【工具结果】{short}\n（请用简短口语直接回答，不必拆多条）")));
+                            messages.push(llm::ChatMsg::user(format!("【工具结果】{short}\n（请用日常自然口语回应，可以带你的看法，一般一两条气泡）")));
                             continue;
                         }
                         Err(e) => {

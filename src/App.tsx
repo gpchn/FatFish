@@ -25,7 +25,7 @@ const IS_SETTINGS_WINDOW =
 
 function naturalPauseMs(nextText: string): number {
   const chars = Array.from(nextText).length;
-  return Math.min(3500, Math.max(600, 450 + chars * 120));
+  return Math.min(3600, Math.max(700, 500 + chars * 110));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -56,7 +56,6 @@ function SettingsWindowRoot() {
   const win = getCurrentWindow();
   return (
     <div className={`flex h-full flex-col ${theme === "dark" ? "wx-dark" : "wx-light"}`}>
-      {/* Frameless custom title bar with drag region and single top-right close X */}
       <div
         data-tauri-drag-region
         className="flex h-8 shrink-0 items-center justify-end pr-2 select-none"
@@ -93,7 +92,7 @@ export default function App() {
 
   const queueRef = useRef<QueuedItem[]>([]);
   const doneRef = useRef(false);
-  const playingRef = useRef(false);
+  const runningTurnRef = useRef(false);
   const emittedInTurnRef = useRef(0);
   const busyRef = useRef(false);
 
@@ -105,48 +104,68 @@ export default function App() {
     });
   }, []);
 
-  const finishTurnIfDrained = useCallback(() => {
-    if (queueRef.current.length === 0 && doneRef.current) {
-      setTyping(false);
-      busyRef.current = false;
-      setBusy(false);
-      emittedInTurnRef.current = 0;
-    }
-  }, []);
-
   const pump = useCallback(() => {
-    if (playingRef.current) return;
-    playingRef.current = true;
+    if (runningTurnRef.current) return;
+    runningTurnRef.current = true;
     (async () => {
       try {
         while (true) {
-          const item = queueRef.current.shift();
+          const item = queueRef.current[0];
           if (!item) {
             if (doneRef.current) {
+              // Turn fully delivered.
               setTyping(false);
-              finishTurnIfDrained();
+              busyRef.current = false;
+              setBusy(false);
+              emittedInTurnRef.current = 0;
+              doneRef.current = false;
+              break;
             }
-            break;
+            // Queue empty but turn still in progress:
+            // Keep silent before the FIRST bubble (thinking); show typing AFTER first bubble.
+            if (emittedInTurnRef.current > 0) {
+              setTyping(true);
+              await sleep(180);
+              continue;
+            }
+            await sleep(120);
+            continue;
           }
+
+          // Non-bubble rows (tool summary / error) display immediately.
           if (item.role !== "assistant") {
+            queueRef.current.shift();
             setTyping(false);
             setMessages((ms) => [...ms, { role: item.role, content: item.content, ts: Date.now() }]);
             continue;
           }
-          if (emittedInTurnRef.current > 0) {
-            setTyping(true);
-            await sleep(naturalPauseMs(item.content));
+
+          if (emittedInTurnRef.current === 0) {
+            // First bubble appears as soon as ready.
+            queueRef.current.shift();
             setTyping(false);
+            setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
+            emittedInTurnRef.current += 1;
+            continue;
+          }
+
+          // Subsequent bubbles: natural typing pause scaled by next bubble length.
+          const pause = naturalPauseMs(item.content);
+          setTyping(true);
+          await sleep(pause);
+          setTyping(false);
+          // Pop the bubble we peeked at (guard: still same first element).
+          if (queueRef.current[0] === item) {
+            queueRef.current.shift();
           }
           setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
           emittedInTurnRef.current += 1;
         }
       } finally {
-        playingRef.current = false;
-        finishTurnIfDrained();
+        runningTurnRef.current = false;
       }
     })();
-  }, [finishTurnIfDrained]);
+  }, []);
 
   const enqueue = useCallback(
     (item: QueuedItem) => {
@@ -196,7 +215,6 @@ export default function App() {
           if (cancelled) return;
           doneRef.current = true;
           pump();
-          finishTurnIfDrained();
         }),
       ]);
       if (cancelled) regs.forEach((f) => f());
@@ -207,7 +225,7 @@ export default function App() {
       cancelled = true;
       unsubs.forEach((f) => f());
     };
-  }, [enqueue, pump, finishTurnIfDrained]);
+  }, [enqueue, pump]);
 
   useEffect(() => {
     if (IS_SETTINGS_WINDOW) return;
@@ -221,11 +239,13 @@ export default function App() {
   const handleClearLocal = useCallback(() => {
     queueRef.current = [];
     doneRef.current = true;
+    emittedInTurnRef.current = 0;
     setMessages([]);
     setTyping(false);
     setBusy(false);
     busyRef.current = false;
-  }, []);
+    pump();
+  }, [pump]);
 
   const handleSend = useCallback(async (text: string) => {
     const t = text.trim();
@@ -237,13 +257,12 @@ export default function App() {
     setBusy(true);
     setTyping(false);
     setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
+    pump();
     try {
       await sendMessage(t);
     } catch (e) {
       queueRef.current.push({ role: "error", content: String(e) });
       doneRef.current = true;
-      busyRef.current = false;
-      setBusy(false);
       pump();
     }
   }, [pump]);
