@@ -238,26 +238,30 @@ pub async fn run_turn(
         memory::build_context(&conn, &cfg, query_vec.as_deref())
     };
 
+    const NO_AI_RULES: &str = "\n\n【硬性底线】只输出你直接在聊天框里打出来的字：不写括号动作/旁白/内心戏，不用列表/标题/Markdown，不复述对方的话，不说客套客服话。一条能说清就只发一条，不用凑条数；多条用单独一行 ~ 分隔。";
+
     let mut system = persona::load_persona();
+    system.push_str(NO_AI_RULES);
     system.push_str(&memory_block);
     system.push_str("\n\n");
     system.push_str(tools::tool_prompt());
     if let Some(m) = motivation {
-        system.push_str(&format!("\n\n【这次主动开口的动机】{m}\n"));
+        system.push_str(&format!("\n\n【这次主动开口的念头】{m}（顺其自然说出来就行，别把这个理由照抄出来）\n"));
+    }
+
+    if origin != Origin::User {
+        let cue = match origin {
+            Origin::Proactive => "\n\n【当前状态】现在由你主动起个头：想到啥说啥，一两句就够，别写开场白套话。",
+            Origin::FocusedGreeting => "\n\n【当前状态】对方隔了很久重新打开窗口，你随口招呼一声即可（别每次用同一句话）。",
+            Origin::User => "",
+        };
+        if !cue.is_empty() {
+            system.push_str(cue);
+        }
     }
 
     let mut messages = vec![llm::ChatMsg::system(system)];
     messages.extend(history);
-    if origin != Origin::User {
-        let cue = match origin {
-            Origin::Proactive => "（现在由你主动发起一段对话，像朋友顺嘴想起一件事那样。）",
-            Origin::FocusedGreeting => "（对方隔了很久终于回来看你了，你主动打个招呼。）",
-            Origin::User => "",
-        };
-        if !cue.is_empty() {
-            messages.push(llm::ChatMsg::user(cue));
-        }
-    }
 
     let mut bubble_index = 0usize;
     let mut last_text = String::new();
