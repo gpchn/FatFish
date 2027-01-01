@@ -107,17 +107,6 @@ pub fn last_user_message_ts(conn: &Connection) -> Option<i64> {
     .flatten()
 }
 
-pub fn last_proactive_message_ts(conn: &Connection) -> Option<i64> {
-    conn.query_row(
-        "SELECT MAX(ts) FROM messages WHERE role = 'assistant'
-         AND origin IN ('proactive', 'focused')",
-        [],
-        |r| r.get::<_, Option<i64>>(0),
-    )
-    .ok()
-    .flatten()
-}
-
 pub struct FactRow {
     pub content: String,
     pub embedding: Option<Vec<u8>>,

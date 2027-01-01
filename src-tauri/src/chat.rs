@@ -11,16 +11,12 @@ use crate::{db, events, llm, memory, persona, settings, state, tools};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Origin {
     User,
-    Proactive,
-    FocusedGreeting,
 }
 
 impl Origin {
     pub fn as_str(&self) -> &'static str {
         match self {
             Origin::User => "user",
-            Origin::Proactive => "proactive",
-            Origin::FocusedGreeting => "focused",
         }
     }
 }
@@ -249,17 +245,6 @@ pub async fn run_turn(
         system.push_str(&format!("\n\n【这次主动开口的念头】{m}（顺其自然说出来就行，别把这个理由照抄出来）\n"));
     }
 
-    if origin != Origin::User {
-        let cue = match origin {
-            Origin::Proactive => "\n\n【当前状态】现在由你主动起个头：想到啥说啥，一两句就够，别写开场白套话。",
-            Origin::FocusedGreeting => "\n\n【当前状态】对方隔了很久重新打开窗口，你随口招呼一声即可（别每次用同一句话）。",
-            Origin::User => "",
-        };
-        if !cue.is_empty() {
-            system.push_str(cue);
-        }
-    }
-
     let mut messages = vec![llm::ChatMsg::system(system)];
     messages.extend(history);
 
@@ -317,7 +302,7 @@ pub async fn run_turn(
 
     // Background memory update (facts + embeddings).
     let user_for_memory = user_query.unwrap_or_default();
-    if origin == Origin::User {
+    {
         let conn = db.lock().unwrap();
         db::set_meta(&conn, "last_interaction", &chrono::Utc::now().timestamp_millis().to_string());
     }
