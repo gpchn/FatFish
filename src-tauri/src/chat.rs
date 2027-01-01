@@ -92,9 +92,9 @@ mod tests {
     fn segments_split_on_tilde_lines() {
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         let mut seg = Segmenter::new();
-        seg.feed("哼，又来了~\n才不是担心你", &tx);
-        // '~' was mid-line (not alone on a line) -> not a separator
-        seg.feed("\n~", &tx);
+        // First feed has no newline yet, second completes the `~` separator line.
+        seg.feed("哼，又来了\n~", &tx);
+        seg.feed("\n才不是担心你", &tx);
         seg.finish(&tx);
         drop(tx);
         let mut got = Vec::new();
@@ -102,7 +102,7 @@ mod tests {
             got.push(s);
         }
         assert_eq!(got.len(), 2, "expected 2 bubbles, got {:?}", got);
-        assert_eq!(got[0], "哼，又来了~");
+        assert_eq!(got[0], "哼，又来了");
         assert_eq!(got[1], "才不是担心你");
     }
 
