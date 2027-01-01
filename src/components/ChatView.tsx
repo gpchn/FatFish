@@ -478,8 +478,7 @@ export default function ChatView({
           className="flex h-[48px] shrink-0 items-center justify-between px-5"
           style={{ background: "var(--wx-header)" }}
         >
-          <div className="flex items-center gap-2 text-[15px] font-medium text-[var(--wx-subtext)]">
-            <span className="text-[14px]">▫</span>
+          <div className="flex items-center text-[15px] font-medium text-[var(--wx-subtext)]">
             <span>{typing ? "对方正在输入…" : "大肥鱼"}</span>
           </div>
           <div className="flex items-center gap-1">
