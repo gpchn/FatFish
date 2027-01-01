@@ -7,9 +7,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {
-    port: 5173,
+    port: 1420,
     strictPort: true,
-    host: "localhost",
+    host: "127.0.0.1",
   },
   envPrefix: ["VITE_", "TAURI_"],
   build: {

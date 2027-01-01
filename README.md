@@ -20,7 +20,7 @@ npm install
 npm run tauri dev
 ```
 
-> `npm run tauri dev` 会先启动 Vite（localhost:5173），再编译 Rust 并打开窗口。
+> `npm run tauri dev` 会先启动 Vite（127.0.0.1:1420），再编译 Rust 并打开窗口。
 > 首次编译 Rust 依赖较久（约 5–15 分钟）。
 >
 > **如果 crates.io 连不上（国内网络超时）**：在 `src-tauri/.cargo/config.toml` 配置镜像即可，例如：
