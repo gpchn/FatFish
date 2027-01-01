@@ -21,6 +21,12 @@ const DEFAULT_FORM: FormState = {
   toast_enabled: "1",
 };
 
+const inputStyle = {
+  background: "var(--wx-search-bg)",
+  color: "var(--wx-text)",
+  borderColor: "var(--wx-input-border)",
+} as const;
+
 function Field({
   label,
   required,
@@ -42,7 +48,7 @@ function Field({
   const inputType = secret ? (show ? "text" : "password") : type;
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-[#555]">
+      <span className="mb-1 block text-xs text-[var(--wx-muted)]">
         {label}
         {required && <span className="ml-1 text-[#e64340]">*</span>}
       </span>
@@ -53,7 +59,8 @@ function Field({
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           spellCheck={false}
-          className={`w-full rounded-[4px] border border-[#d9d9d9] bg-white px-2.5 py-1.5 text-[13px] text-[#191919] placeholder:text-[#b5b5b5] focus:border-[#07c160] focus:outline-none ${
+          style={inputStyle}
+          className={`w-full rounded-[4px] border px-2.5 py-1.5 text-[13px] focus:border-[#07c160] placeholder:text-[var(--wx-muted)] ${
             secret ? "pr-12" : ""
           }`}
         />
@@ -61,7 +68,7 @@ function Field({
           <button
             type="button"
             onClick={() => setShow((s) => !s)}
-            className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] text-[#888] hover:bg-black/5"
+            className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] text-[var(--wx-muted)] hover:opacity-80"
           >
             {show ? "隐藏" : "显示"}
           </button>
@@ -81,9 +88,17 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[6px] border border-[#e8e8e8] bg-white p-4">
-      <div className="mb-3 text-[13px] font-medium text-[#191919]">{title}</div>
-      {desc && <p className="mb-3 -mt-1.5 text-xs leading-relaxed text-[#888]">{desc}</p>}
+    <section
+      className="rounded-[6px] border p-4"
+      style={{
+        background: "var(--wx-peer-bubble)",
+        borderColor: "var(--wx-input-border)",
+      }}
+    >
+      <div className="mb-3 text-[13px] font-medium text-[var(--wx-text)]">{title}</div>
+      {desc && (
+        <p className="mb-3 -mt-1.5 text-xs leading-relaxed text-[var(--wx-muted)]">{desc}</p>
+      )}
       <div className="space-y-3">{children}</div>
     </section>
   );
@@ -106,7 +121,8 @@ function TestButton({
         type="button"
         disabled={state.loading}
         onClick={onClick}
-        className="rounded-[4px] border border-[#d9d9d9] bg-[#f7f7f7] px-3 py-1.5 text-xs text-[#333] transition hover:bg-[#efefef] disabled:opacity-50"
+        style={inputStyle}
+        className="rounded-[4px] border px-3 py-1.5 text-xs transition hover:opacity-80 disabled:opacity-50"
       >
         {state.loading ? "测试中…" : label}
       </button>
@@ -180,12 +196,21 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-[#f5f5f5] text-[#191919]">
-      <header className="flex shrink-0 items-center gap-2 border-b border-[#e5e5e5] bg-[#f7f7f7] px-3 py-2.5">
+    <div
+      className="flex h-full flex-col text-[var(--wx-text)]"
+      style={{ background: "var(--wx-chat)" }}
+    >
+      <header
+        className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5"
+        style={{
+          background: "var(--wx-header)",
+          borderColor: "var(--wx-input-border)",
+        }}
+      >
         <button
           onClick={onBack}
           aria-label="返回"
-          className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[#333] hover:bg-black/[0.06]"
+          className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[var(--wx-icon)] hover:opacity-75"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M15 18l-6-6 6-6" />
@@ -196,113 +221,41 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
 
       <main className="slim-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
         {loading ? (
-          <div className="py-16 text-center text-xs text-[#999]">正在加载…</div>
+          <div className="py-16 text-center text-xs text-[var(--wx-muted)]">正在加载…</div>
         ) : (
           <>
             <Section title="聊天模型" desc="OpenAI 兼容接口（/chat/completions）">
-              <Field
-                label="Base URL"
-                required
-                value={form.chat_base_url}
-                onChange={(v) => set("chat_base_url", v)}
-                placeholder="https://api.openai.com/v1"
-              />
-              <Field
-                label="API Key"
-                required
-                secret
-                value={form.chat_api_key}
-                onChange={(v) => set("chat_api_key", v)}
-                placeholder="sk-..."
-              />
+              <Field label="Base URL" required value={form.chat_base_url} onChange={(v) => set("chat_base_url", v)} placeholder="https://api.openai.com/v1" />
+              <Field label="API Key" required secret value={form.chat_api_key} onChange={(v) => set("chat_api_key", v)} placeholder="sk-..." />
               <div className="grid grid-cols-[1fr_84px] gap-2.5">
-                <Field
-                  label="模型名"
-                  required
-                  value={form.chat_model}
-                  onChange={(v) => set("chat_model", v)}
-                  placeholder="gpt-4o-mini / deepseek-chat"
-                />
-                <Field
-                  label="温度"
-                  value={form.chat_temperature}
-                  onChange={(v) => set("chat_temperature", v)}
-                  placeholder="0.9"
-                />
+                <Field label="模型名" required value={form.chat_model} onChange={(v) => set("chat_model", v)} placeholder="gpt-4o-mini / deepseek-chat" />
+                <Field label="温度" value={form.chat_temperature} onChange={(v) => set("chat_temperature", v)} placeholder="0.9" />
               </div>
-              <TestButton
-                state={chatTest}
-                label="测试连接"
-                onClick={() => void runTest("chat")}
-              />
+              <TestButton state={chatTest} label="测试连接" onClick={() => void runTest("chat")} />
             </Section>
 
-            <Section
-              title="记忆 Embedding"
-              desc="用于语义记忆检索，接口需支持 /embeddings。"
-            >
-              <Field
-                label="Base URL"
-                required
-                value={form.embed_base_url}
-                onChange={(v) => set("embed_base_url", v)}
-                placeholder="https://api.siliconflow.cn/v1"
-              />
-              <Field
-                label="API Key"
-                required
-                secret
-                value={form.embed_api_key}
-                onChange={(v) => set("embed_api_key", v)}
-                placeholder="sk-..."
-              />
-              <Field
-                label="模型名"
-                required
-                value={form.embed_model}
-                onChange={(v) => set("embed_model", v)}
-                placeholder="BAAI/bge-m3"
-              />
-              <TestButton
-                state={embedTest}
-                label="测试连接"
-                onClick={() => void runTest("embed")}
-              />
+            <Section title="记忆 Embedding" desc="用于语义记忆检索，接口需支持 /embeddings。">
+              <Field label="Base URL" required value={form.embed_base_url} onChange={(v) => set("embed_base_url", v)} placeholder="https://api.siliconflow.cn/v1" />
+              <Field label="API Key" required secret value={form.embed_api_key} onChange={(v) => set("embed_api_key", v)} placeholder="sk-..." />
+              <Field label="模型名" required value={form.embed_model} onChange={(v) => set("embed_model", v)} placeholder="BAAI/bge-m3" />
+              <TestButton state={embedTest} label="测试连接" onClick={() => void runTest("embed")} />
             </Section>
 
             <Section title="主动消息">
               <div className="grid grid-cols-2 gap-2.5">
-                <Field
-                  label="夜间免打扰开始"
-                  value={form.night_start}
-                  onChange={(v) => set("night_start", v)}
-                  placeholder="00:00"
-                />
-                <Field
-                  label="夜间免打扰结束"
-                  value={form.night_end}
-                  onChange={(v) => set("night_end", v)}
-                  placeholder="08:00"
-                />
+                <Field label="夜间免打扰开始" value={form.night_start} onChange={(v) => set("night_start", v)} placeholder="00:00" />
+                <Field label="夜间免打扰结束" value={form.night_end} onChange={(v) => set("night_end", v)} placeholder="08:00" />
               </div>
-              <Field
-                label="最小间隔（分钟）"
-                type="number"
-                value={form.min_interval}
-                onChange={(v) => set("min_interval", v)}
-                placeholder="90"
-              />
+              <Field label="最小间隔（分钟）" type="number" value={form.min_interval} onChange={(v) => set("min_interval", v)} placeholder="90" />
               <div className="flex items-center justify-between py-1">
-                <span className="text-[13px] text-[#333]">重要消息桌面通知</span>
+                <span className="text-[13px] text-[var(--wx-text)]">重要消息桌面通知</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={form.toast_enabled === "1"}
-                  onClick={() =>
-                    set("toast_enabled", form.toast_enabled === "1" ? "0" : "1")
-                  }
+                  onClick={() => set("toast_enabled", form.toast_enabled === "1" ? "0" : "1")}
                   className={`relative h-5.5 w-10 rounded-full transition ${
-                    form.toast_enabled === "1" ? "bg-[#07c160]" : "bg-[#cccccc]"
+                    form.toast_enabled === "1" ? "bg-[#07c160]" : "bg-[#888888]"
                   }`}
                 >
                   <span
@@ -314,37 +267,27 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
               </div>
             </Section>
 
-            <section className="rounded-[6px] border border-[#e8e8e8] bg-white">
+            <section
+              className="rounded-[6px] border"
+              style={{
+                background: "var(--wx-peer-bubble)",
+                borderColor: "var(--wx-input-border)",
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setShowReflect((s) => !s)}
-                className="flex w-full items-center justify-between px-4 py-3 text-[13px] text-[#333]"
+                className="flex w-full items-center justify-between px-4 py-3 text-[13px] text-[var(--wx-text)]"
               >
                 <span>自省模型（可选）</span>
-                <span className="text-xs text-[#999]">{showReflect ? "收起" : "展开"}</span>
+                <span className="text-xs text-[var(--wx-muted)]">{showReflect ? "收起" : "展开"}</span>
               </button>
               {showReflect && (
-                <div className="space-y-3 border-t border-[#eee] px-4 pt-3 pb-4">
-                  <p className="text-xs text-[#888]">用于后台判断，不填则沿用聊天模型。</p>
-                  <Field
-                    label="Base URL"
-                    value={form.reflect_base_url}
-                    onChange={(v) => set("reflect_base_url", v)}
-                    placeholder="留空则使用聊天 Base URL"
-                  />
-                  <Field
-                    label="API Key"
-                    secret
-                    value={form.reflect_api_key}
-                    onChange={(v) => set("reflect_api_key", v)}
-                    placeholder="留空则使用聊天 Key"
-                  />
-                  <Field
-                    label="模型名"
-                    value={form.reflect_model}
-                    onChange={(v) => set("reflect_model", v)}
-                    placeholder="如 Qwen/Qwen2.5-7B-Instruct"
-                  />
+                <div className="space-y-3 border-t px-4 pt-3 pb-4" style={{ borderColor: "var(--wx-input-border)" }}>
+                  <p className="text-xs text-[var(--wx-muted)]">用于后台判断，不填则沿用聊天模型。</p>
+                  <Field label="Base URL" value={form.reflect_base_url} onChange={(v) => set("reflect_base_url", v)} placeholder="留空则使用聊天 Base URL" />
+                  <Field label="API Key" secret value={form.reflect_api_key} onChange={(v) => set("reflect_api_key", v)} placeholder="留空则使用聊天 Key" />
+                  <Field label="模型名" value={form.reflect_model} onChange={(v) => set("reflect_model", v)} placeholder="如 Qwen/Qwen2.5-7B-Instruct" />
                 </div>
               )}
             </section>
@@ -352,13 +295,15 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
         )}
       </main>
 
-      <footer className="border-t border-[#e5e5e5] bg-[#fafafa] px-4 py-3">
+      <footer
+        className="border-t px-4 py-3"
+        style={{
+          background: "var(--wx-header)",
+          borderColor: "var(--wx-input-border)",
+        }}
+      >
         {saveMsg && (
-          <div
-            className={`mb-2 text-xs ${
-              saveMsg.ok ? "text-[#07c160]" : "text-[#e64340]"
-            }`}
-          >
+          <div className={`mb-2 text-xs ${saveMsg.ok ? "text-[#07c160]" : "text-[#e64340]"}`}>
             {saveMsg.text}
           </div>
         )}

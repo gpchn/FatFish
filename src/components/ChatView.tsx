@@ -9,20 +9,24 @@ export interface DisplayMsg {
   ts?: number;
 }
 
+export type ThemeMode = "light" | "dark";
+
 interface Props {
   messages: DisplayMsg[];
   busy: boolean;
   typing: boolean;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onSend: (text: string) => void;
   onOpenSettings: () => void;
 }
 
-const ICON_STROKE = 1.7;
+const S = 1.7;
 
 function SelfAvatar() {
   return (
-    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] bg-[#b7c3d0] text-white select-none">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[5px] bg-[#d8dee6] text-[#8a95a3] select-none">
+      <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
         <circle cx="12" cy="8" r="4" />
         <path d="M4 20c0-4 4-6.5 8-6.5s8 2.5 8 6.5v1H4v-1z" />
       </svg>
@@ -30,7 +34,7 @@ function SelfAvatar() {
   );
 }
 
-function RailIcon({
+function RailButton({
   active,
   onClick,
   label,
@@ -47,10 +51,8 @@ function RailIcon({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`relative flex h-10 w-10 items-center justify-center rounded-lg transition ${
-        active
-          ? "bg-black/[0.08] text-[#07c160]"
-          : "text-[#555] hover:bg-black/[0.05] hover:text-[#333]"
+      className={`flex h-10 w-10 items-center justify-center rounded-md transition hover:opacity-80 ${
+        active ? "text-[#07c160]" : "text-[var(--wx-icon)]"
       }`}
     >
       {children}
@@ -61,12 +63,12 @@ function RailIcon({
 function Bubble({ role, content }: { role: DisplayRole; content: string }) {
   if (role === "tool" || role === "error") {
     return (
-      <div className="flex justify-center py-1 px-8">
+      <div className="flex justify-center px-10 py-0.5">
         <span
           className={`max-w-full rounded px-2 py-0.5 text-center text-[11px] leading-relaxed break-words ${
             role === "tool"
-              ? "bg-black/[0.06] text-[#999]"
-              : "bg-[#fdecec] text-[#d14343]"
+              ? "bg-[var(--wx-pill)] text-[var(--wx-muted)]"
+              : "bg-[#e64340]/15 text-[#e64340]"
           }`}
         >
           {content}
@@ -77,15 +79,18 @@ function Bubble({ role, content }: { role: DisplayRole; content: string }) {
 
   if (role === "user") {
     return (
-      <div className="flex items-start justify-end gap-3 px-5">
-        <div className="relative max-w-[68%] rounded-[4px] bg-[#95ec69] px-3 py-2 text-[14px] leading-[1.55] text-[#111] whitespace-pre-wrap break-words">
+      <div className="msg-in flex items-start justify-end gap-3 px-5">
+        <div
+          className="relative max-w-[62%] rounded-[5px] px-3 py-2 text-[14px] leading-[1.55] whitespace-pre-wrap break-words"
+          style={{ background: "var(--wx-self-bubble)", color: "var(--wx-self-text)" }}
+        >
           {content}
           <span
-            className="absolute top-3 -right-[6px] h-0 w-0"
+            className="absolute top-3.5 -right-[5px] h-0 w-0"
             style={{
               borderTop: "5px solid transparent",
               borderBottom: "5px solid transparent",
-              borderLeft: "6px solid #95ec69",
+              borderLeft: "6px solid var(--wx-self-bubble)",
             }}
           />
         </div>
@@ -95,21 +100,28 @@ function Bubble({ role, content }: { role: DisplayRole; content: string }) {
   }
 
   return (
-    <div className="flex items-start justify-start gap-3 px-5">
+    <div className="msg-in flex items-start justify-start gap-3 px-5">
       <img
         src={avatarUrl}
         alt="对方头像"
         draggable={false}
-        className="h-9 w-9 shrink-0 rounded-[4px] bg-white object-cover select-none"
+        className="h-10 w-10 shrink-0 rounded-[5px] bg-white object-cover select-none"
       />
-      <div className="relative max-w-[68%] rounded-[4px] border border-[#e6e6e6] bg-white px-3 py-2 text-[14px] leading-[1.55] text-[#191919] whitespace-pre-wrap break-words">
+      <div
+        className="relative max-w-[62%] rounded-[5px] px-3 py-2 text-[14px] leading-[1.55] whitespace-pre-wrap break-words"
+        style={{
+          background: "var(--wx-peer-bubble)",
+          color: "var(--wx-peer-text)",
+          border: "1px solid var(--wx-peer-border)",
+        }}
+      >
         {content}
         <span
-          className="absolute top-3 -left-[6px] h-0 w-0"
+          className="absolute top-3.5 -left-[5px] h-0 w-0"
           style={{
             borderTop: "5px solid transparent",
             borderBottom: "5px solid transparent",
-            borderRight: "6px solid #ffffff",
+            borderRight: "6px solid var(--wx-peer-bubble)",
           }}
         />
       </div>
@@ -124,6 +136,8 @@ function fmtTime(ts?: number): string {
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
   if (d.toDateString() === now.toDateString()) return `${hh}:${mm}`;
+  const yest = new Date(now.getTime() - 86400000);
+  if (d.toDateString() === yest.toDateString()) return `昨天 ${hh}:${mm}`;
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`;
 }
 
@@ -131,13 +145,23 @@ function fmtSessionTime(ts?: number): string {
   if (!ts) return "";
   const d = new Date(ts);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) {
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  }
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  if (d.toDateString() === now.toDateString()) return `${hh}:${mm}`;
+  const yest = new Date(now.getTime() - 86400000);
+  if (d.toDateString() === yest.toDateString()) return `昨天 ${hh}:${mm}`;
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-export default function ChatView({ messages, busy, typing, onSend, onOpenSettings }: Props) {
+export default function ChatView({
+  messages,
+  busy,
+  typing,
+  theme,
+  onToggleTheme,
+  onSend,
+  onOpenSettings,
+}: Props) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -152,13 +176,13 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
     const ta = taRef.current;
     if (!ta) return;
     ta.style.height = "auto";
-    ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 22), 120)}px`;
+    ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 22), 90)}px`;
   }, [input]);
 
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : undefined;
   const preview = useMemo(() => {
     if (!lastMsg) return "开始聊天吧";
-    return lastMsg.content.replace(/\s+/g, " ").slice(0, 24);
+    return lastMsg.content.replace(/\s+/g, " ").slice(0, 22);
   }, [lastMsg]);
 
   const timeDividers = useMemo(() => {
@@ -189,77 +213,127 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
   const showSession = query.trim() === "" || "助手".includes(query.trim());
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-white text-[#191919]">
-      {/* 1. Far-left narrow rail */}
-      <aside className="flex w-14 shrink-0 flex-col items-center justify-between border-r border-[#dadada] bg-[#e8e8e8] py-4 select-none">
-        <div className="flex flex-col items-center gap-3">
+    <div
+      className="flex h-full w-full overflow-hidden text-[var(--wx-text)]"
+      style={{ background: "var(--wx-chat)" }}
+    >
+      {/* 1. Far-left rail */}
+      <aside
+        className="flex w-[54px] shrink-0 flex-col items-center justify-between py-3.5 select-none"
+        style={{ background: "var(--wx-rail)" }}
+      >
+        <div className="flex flex-col items-center gap-2.5">
           <img
             src={avatarUrl}
             alt="头像"
             className="h-9 w-9 rounded-[5px] object-cover"
           />
-          <div className="mt-2 flex flex-col items-center gap-1.5">
-            <RailIcon active label="聊天">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 3C6.48 3 2 6.64 2 11.1c0 2.4 1.24 4.54 3.2 5.96L4.5 20.5l3.6-1.8c1.2.33 2.5.5 3.9.5 5.52 0 10-3.64 10-8.1S17.52 3 12 3z" opacity="0.9" />
+          <div className="mt-2 flex flex-col items-center gap-2">
+            <RailButton active label="聊天">
+              {/* Solid green WeChat bubble icon */}
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M10.5 4C6.36 4 3 6.79 3 10.2c0 1.94 1.03 3.68 2.63 4.83L4.8 17.5l2.85-1.4c.9.23 1.86.35 2.85.35 4.14 0 7.5-2.79 7.5-6.25S14.64 4 10.5 4z" />
+                <path d="M14.5 8.5c3.59 0 6.5 2.35 6.5 5.25 0 1.62-.86 3.08-2.2 4.04l.7 2.06-2.38-1.17c-.8.2-1.66.31-2.55.31-3.3 0-6-2.12-6-4.85" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
               </svg>
-            </RailIcon>
-            <RailIcon label="通讯录">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M19 8v6M22 11h-6" />
+            </RailButton>
+            <RailButton label="通讯录">
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="10" cy="8" r="3.5" />
+                <path d="M3.5 19c.5-3.5 3-5 6.5-5s6 1.5 6.5 5" />
+                <circle cx="17.5" cy="8" r="2.5" />
+                <path d="M17.5 13.5c2 0 3.3 1.2 3.5 3.5" />
               </svg>
-            </RailIcon>
+            </RailButton>
           </div>
         </div>
-        <div className="flex flex-col items-center gap-1">
-          <RailIcon onClick={onOpenSettings} label="设置">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+
+        <div className="flex flex-col items-center gap-1.5">
+          <RailButton onClick={onToggleTheme} label={theme === "dark" ? "切换浅色模式" : "切换深色模式"}>
+            {theme === "dark" ? (
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="4.5" />
+                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+              </svg>
+            ) : (
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+              </svg>
+            )}
+          </RailButton>
+          <RailButton label="手机联动">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+              <rect x="6" y="2.5" width="12" height="19" rx="2" />
+              <line x1="10" y1="18.5" x2="14" y2="18.5" />
             </svg>
-          </RailIcon>
+          </RailButton>
+          <RailButton onClick={onOpenSettings} label="菜单与设置">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
+          </RailButton>
         </div>
       </aside>
 
       {/* 2. Session list column */}
-      <aside className="flex w-[236px] shrink-0 flex-col border-r border-[#dadada] bg-[#f0f0f0] select-none">
-        <div className="px-3 pt-3.5 pb-2.5">
-          <div className="flex h-8 items-center gap-1.5 rounded-[4px] border border-[#e0e0e0] bg-white px-2.5 text-xs text-[#999]">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
+      <aside
+        className="flex w-[236px] shrink-0 flex-col select-none"
+        style={{ background: "var(--wx-list)" }}
+      >
+        <div className="flex items-center gap-2 px-3 pt-3.5 pb-2.5">
+          <div
+            className="flex h-8 flex-1 items-center gap-1.5 rounded-[5px] px-2.5"
+            style={{ background: "var(--wx-search-bg)" }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--wx-muted)" strokeWidth="2" strokeLinecap="round">
+              <circle cx="11" cy="11" r="7.5" />
+              <path d="m20 20-3.8-3.8" />
             </svg>
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索"
-              className="w-full bg-transparent text-[13px] text-[#333] placeholder:text-[#999] focus:outline-none"
+              className="w-full bg-transparent text-[13px] text-[var(--wx-text)] placeholder:text-[var(--wx-muted)]"
             />
           </div>
+          <button
+            type="button"
+            title="发起新聊天"
+            aria-label="发起新聊天"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] text-[var(--wx-icon)] hover:opacity-80"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <line x1="12" y1="8" x2="12" y2="16" />
+              <line x1="8" y1="12" x2="16" y2="12" />
+            </svg>
+          </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto slim-scroll">
+        <div className="slim-scroll flex-1 overflow-y-auto">
           {showSession && (
-            <div className="flex cursor-default items-center gap-3 bg-[#cfcfcf] px-3 py-2.5">
+            <div
+              className="flex cursor-default items-center gap-3 px-3 py-3"
+              style={{ background: "var(--wx-list-active)" }}
+            >
               <img
                 src={avatarUrl}
                 alt="会话头像"
-                className="h-10 w-10 shrink-0 rounded-[4px] bg-white object-cover"
+                className="h-10 w-10 shrink-0 rounded-[5px] bg-white object-cover"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-[14px] font-normal text-[#191919]">
+                  <span className="truncate text-[14px] text-white">
                     {typing ? "正在输入…" : "助手"}
                   </span>
                   {lastMsg?.ts && (
-                    <span className="shrink-0 text-[11px] text-[#999]">
+                    <span className="shrink-0 text-[11px] text-white/85">
                       {fmtSessionTime(lastMsg.ts)}
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 truncate text-[12px] text-[#8c8c8c]">
+                <div className="mt-0.5 truncate text-[12px] text-white/85">
                   {typing ? "对方正在输入…" : preview}
                 </div>
               </div>
@@ -269,92 +343,137 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
       </aside>
 
       {/* 3. Main chat pane */}
-      <div className="flex min-w-0 flex-1 flex-col bg-[#f5f5f5]">
-        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-[#e5e5e5] bg-[#f7f7f7] px-5">
-          <span className="text-[15px] font-medium text-[#191919]">
-            {typing ? "对方正在输入…" : "助手"}
-          </span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="聊天信息 / 设置"
-            aria-label="聊天信息"
-            className="flex h-8 w-9 items-center justify-center rounded-[4px] text-[#555] tracking-widest text-base font-bold hover:bg-black/[0.05]"
-          >
-            ···
-          </button>
+      <div className="flex min-w-0 flex-1 flex-col" style={{ background: "var(--wx-chat)" }}>
+        <header
+          className="flex h-[48px] shrink-0 items-center justify-between px-5"
+          style={{ background: "var(--wx-header)" }}
+        >
+          <div className="flex items-center gap-2 text-[15px] font-medium text-[var(--wx-subtext)]">
+            <span className="text-[14px]">▫</span>
+            <span>{typing ? "对方正在输入…" : "助手"}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="聊天设置"
+              className="flex h-8 items-center gap-0.5 rounded px-1.5 text-[var(--wx-icon)] hover:opacity-75"
+            >
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-5.4A8 8 0 1 1 21 11.5z" />
+              </svg>
+              <span className="text-[10px]">▾</span>
+            </button>
+            <button type="button" title="语音通话（未开启）" className="flex h-8 w-8 items-center justify-center rounded text-[var(--wx-icon)] hover:opacity-75">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="更多"
+              aria-label="更多"
+              className="flex h-8 w-9 items-center justify-center rounded text-[var(--wx-icon)] hover:opacity-75"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="19" cy="12" r="1.7" />
+              </svg>
+            </button>
+          </div>
         </header>
 
-        <main ref={scrollRef} className="slim-scroll flex-1 space-y-3.5 overflow-y-auto py-4">
+        <main ref={scrollRef} className="slim-scroll flex-1 space-y-4 overflow-y-auto py-4">
           {messages.length === 0 && (
-            <div className="mt-24 text-center text-xs text-[#b2b2b2]">开始聊天吧</div>
+            <div className="mt-24 text-center text-xs text-[var(--wx-time)]">开始聊天吧</div>
           )}
 
           {messages.map((m, i) => (
-            <div key={`${i}-${m.role}`} className="space-y-3.5">
+            <div key={`${i}-${m.role}`} className="space-y-4">
               {timeDividers.has(i) && (
-                <div className="text-center text-[12px] text-[#b2b2b2]">{fmtTime(m.ts)}</div>
+                <div className="text-center text-[12px] text-[var(--wx-time)]">{fmtTime(m.ts)}</div>
               )}
               <Bubble role={m.role} content={m.content} />
             </div>
           ))}
         </main>
 
-        {/* Bottom composer with icon toolbar */}
-        <footer className="flex h-[150px] shrink-0 flex-col border-t border-[#e5e5e5] bg-[#f7f7f7]">
-          <div className="flex items-center gap-1 px-4 pt-2 text-[#666]">
-            <button type="button" title="表情" className="flex h-7 w-7 items-center justify-center rounded hover:bg-black/[0.05]">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9.5" />
-                <path d="M8.5 14.5s1.2 1.5 3.5 1.5 3.5-1.5 3.5-1.5" />
-                <line x1="9" y1="9.5" x2="9.01" y2="9.5" strokeWidth="2.4" />
-                <line x1="15" y1="9.5" x2="15.01" y2="9.5" strokeWidth="2.4" />
-              </svg>
-            </button>
-            <button type="button" title="文件" className="flex h-7 w-7 items-center justify-center rounded hover:bg-black/[0.05]">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-              </svg>
-            </button>
-            <button type="button" title="截图" className="flex h-7 w-7 items-center justify-center rounded hover:bg-black/[0.05]">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="6" cy="6" r="3" />
-                <circle cx="6" cy="18" r="3" />
-                <line x1="20" y1="4" x2="8.12" y2="15.88" />
-                <line x1="14.47" y1="14.48" x2="20" y2="20" />
-                <line x1="8.12" y1="8.12" x2="12" y2="12" />
-              </svg>
-            </button>
-          </div>
+        {/* Bottom composer: bordered rounded box like screenshot */}
+        <footer className="shrink-0 px-3 pb-2.5">
+          <div
+            className="flex h-[138px] flex-col justify-between rounded-[6px] border p-2.5"
+            style={{
+              background: "var(--wx-input-bg)",
+              borderColor: "var(--wx-input-border)",
+            }}
+          >
+            <textarea
+              ref={taRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              rows={2}
+              className="slim-scroll flex-1 resize-none bg-transparent px-1 text-[14px] leading-[1.5] text-[var(--wx-text)]"
+            />
 
-          <textarea
-            ref={taRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            rows={2}
-            className="slim-scroll mx-5 mt-1 flex-1 resize-none bg-transparent text-[14px] leading-[1.5] text-[#191919] focus:outline-none"
-          />
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3 text-[var(--wx-icon)]">
+                <button type="button" title="表情" className="hover:opacity-75">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M8.5 14s1.2 1.5 3.5 1.5 3.5-1.5 3.5-1.5" />
+                    <circle cx="9" cy="9.5" r="0.8" fill="currentColor" />
+                    <circle cx="15" cy="9.5" r="0.8" fill="currentColor" />
+                  </svg>
+                </button>
+                <button type="button" title="文件" className="hover:opacity-75">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z" />
+                  </svg>
+                </button>
+                <button type="button" title="截图" className="flex items-center gap-0.5 hover:opacity-75">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="6" cy="6" r="3" />
+                    <circle cx="6" cy="18" r="3" />
+                    <line x1="20" y1="4" x2="8.12" y2="15.88" />
+                    <line x1="14.47" y1="14.48" x2="20" y2="20" />
+                    <line x1="8.12" y1="8.12" x2="12" y2="12" />
+                  </svg>
+                  <span className="text-[10px]">▾</span>
+                </button>
+                <button type="button" title="语音输入（未开启）" className="hover:opacity-75">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0M12 17v5" />
+                  </svg>
+                </button>
+              </div>
 
-          <div className="flex items-center justify-between px-4 pb-3">
-            <span className="text-[11px] text-[#b2b2b2]">Enter 发送 / Shift+Enter 换行</span>
-            <div className="flex items-stretch overflow-hidden rounded-[4px]">
-              <button
-                onClick={handleSend}
-                disabled={busy || !input.trim()}
-                className="bg-[#07c160] px-4 py-1.5 text-[13px] text-white transition hover:bg-[#06ad56] disabled:bg-[#e5e5e5] disabled:text-[#b2b2b2]"
-              >
-                发送
-              </button>
-              <span
-                className={`flex items-center border-l px-1.5 text-[10px] ${
-                  busy || !input.trim()
-                    ? "border-[#d9d9d9] bg-[#e5e5e5] text-[#b2b2b2]"
-                    : "border-[#06ad56] bg-[#07c160] text-white"
-                }`}
-              >
-                ▾
-              </span>
+              <div className="flex items-center gap-2.5">
+                <button type="button" title="快捷输入" className="text-[var(--wx-icon)] hover:opacity-75">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S}>
+                    <circle cx="12" cy="12" r="8.5" />
+                    <circle cx="12" cy="12" r="2.5" />
+                  </svg>
+                </button>
+                <button
+                  onClick={handleSend}
+                  disabled={busy || !input.trim()}
+                  className="rounded-[4px] px-4 py-1.5 text-[13px] transition disabled:cursor-not-allowed"
+                  style={
+                    busy || !input.trim()
+                      ? {
+                          background: "var(--wx-send-idle-bg)",
+                          color: "var(--wx-send-idle-text)",
+                        }
+                      : { background: "#07c160", color: "#ffffff" }
+                  }
+                >
+                  发送
+                </button>
+              </div>
             </div>
           </div>
         </footer>

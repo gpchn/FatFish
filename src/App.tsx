@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ChatView from "./components/ChatView";
-import type { DisplayMsg, DisplayRole } from "./components/ChatView";
+import type { DisplayMsg, DisplayRole, ThemeMode } from "./components/ChatView";
 import SettingsView from "./components/SettingsView";
 import {
   listenBubble,
@@ -34,6 +34,17 @@ export default function App() {
   const [messages, setMessages] = useState<DisplayMsg[]>([]);
   const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false); // true only between bubbles
+  const [theme, setTheme] = useState<ThemeMode>(() =>
+    localStorage.getItem("wx-theme") === "light" ? "light" : "dark"
+  );
+
+  useEffect(() => {
+    localStorage.setItem("wx-theme", theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => (t === "dark" ? "light" : "dark"));
+  }, []);
 
   // Playback queue so we control display rhythm on the client.
   const queueRef = useRef<QueuedItem[]>([]);
@@ -192,12 +203,14 @@ export default function App() {
   }, [pump]);
 
   return (
-    <div className="h-full">
+    <div className={`h-full ${theme === "dark" ? "wx-dark" : "wx-light"}`}>
       <div className={view === "chat" ? "h-full" : "hidden"}>
         <ChatView
           messages={messages}
           busy={busy}
           typing={typing}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onSend={(t) => void handleSend(t)}
           onOpenSettings={() => setView("settings")}
         />
