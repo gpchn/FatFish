@@ -248,7 +248,8 @@ pub async fn run_turn(
     system.push_str("\n\n");
     system.push_str(tools::tool_prompt());
     if let Some(m) = motivation {
-        system.push_str(&format!("\n\n【这次主动开口的念头】{m}（顺其自然说出来就行，别把这个理由照抄出来）\n"));
+        let label = if origin == Origin::User { "本轮回复提示" } else { "这次主动开口的念头" };
+        system.push_str(&format!("\n\n【{label}】{m}（参考即可，别把这个提示本身照抄出来）\n"));
     }
 
     let mut messages = vec![llm::ChatMsg::system(system)];
@@ -318,8 +319,10 @@ pub async fn run_turn(
     // Background memory update (facts + embeddings).
     let user_for_memory = user_query.unwrap_or_default();
     {
+        let now = chrono::Utc::now().timestamp_millis().to_string();
         let conn = db.lock().unwrap();
-        db::set_meta(&conn, "last_interaction", &chrono::Utc::now().timestamp_millis().to_string());
+        db::set_meta(&conn, "last_interaction", &now);
+        db::set_meta(&conn, "last_ai_spoke", &now);
     }
     let db_c = db.clone();
     let cfg_c = cfg.clone();

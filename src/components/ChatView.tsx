@@ -21,6 +21,7 @@ interface Props {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSend: (text: string) => void;
+  onTyping: () => void;
   onOpenSettings: () => void;
   onClearLocal: () => void;
 }
@@ -159,11 +160,11 @@ function fmtSessionTime(ts?: number): string {
 
 export default function ChatView({
   messages,
-  busy,
   typing,
   theme,
   onToggleTheme,
   onSend,
+  onTyping,
   onOpenSettings,
   onClearLocal,
 }: Props) {
@@ -237,7 +238,7 @@ export default function ChatView({
 
   function handleSend() {
     const t = input.trim();
-    if (!t || busy) return;
+    if (!t) return;
     setInput("");
     onSend(t);
   }
@@ -548,7 +549,10 @@ export default function ChatView({
             <textarea
               ref={taRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                if (e.target.value.trim()) onTyping();
+              }}
               onKeyDown={onKeyDown}
               rows={2}
               style={{ caretColor: "#07c160" }}
@@ -604,10 +608,10 @@ export default function ChatView({
                 </button>
                 <button
                   onClick={handleSend}
-                  disabled={busy || !input.trim()}
+                  disabled={!input.trim()}
                   className="rounded-[4px] px-4 py-1.5 text-[13px] transition disabled:cursor-not-allowed"
                   style={
-                    busy || !input.trim()
+                    !input.trim()
                       ? {
                           background: "var(--wx-send-idle-bg)",
                           color: "var(--wx-send-idle-text)",

@@ -75,6 +75,8 @@ export interface LogEntry {
 export const getLogs = (limit = 400): Promise<LogEntry[]> =>
   invoke("get_logs", { limit });
 
+export const notifyTyping = (): Promise<void> => invoke("notify_user_typing");
+
 export const clearLogs = (): Promise<void> => invoke("clear_logs");
 
 export const exportLogs = (): Promise<string> => invoke("export_logs");

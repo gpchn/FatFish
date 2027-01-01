@@ -25,6 +25,8 @@ const DEFAULT_FORM: FormState = {
   daily_token_budget: "200000",
   interests: "",
   msg_toast_enabled: "0",
+  quiet_seconds: "3",
+  max_collect_seconds: "18",
 };
 
 type IconKind = "model" | "gear" | "info" | "logs";
@@ -401,6 +403,16 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
                 </Row>
                 <Row label="兴趣清单" desc="多个话题用逗号分隔，它自己也会通过工具往里加" last>
                   <WideInput value={form.interests} onChange={(v) => set("interests", v)} placeholder="例如：数码科技, 足球" />
+                </Row>
+
+                <div className="mt-5">
+                  <GroupTitle>对话节奏</GroupTitle>
+                </div>
+                <Row label="回话静默窗口（秒）" desc="你停顿满这么久才判断要不要接话；你还在打字会自动顺延" last={false}>
+                  <SmallInput value={form.quiet_seconds} onChange={(v) => set("quiet_seconds", v)} width="w-16" placeholder="3" />
+                </Row>
+                <Row label="最长攒话时间（秒）" desc="连续连发最多攒这么久，到点进入回复判断" last>
+                  <SmallInput value={form.max_collect_seconds} onChange={(v) => set("max_collect_seconds", v)} width="w-16" placeholder="18" />
                 </Row>
 
                 <div className="mt-5">

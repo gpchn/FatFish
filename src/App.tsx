@@ -11,6 +11,7 @@ import {
   sendMessage,
   listMessages,
   notifyWindowFocused,
+  notifyTyping,
   openSettingsWindow,
 } from "./lib/tauri";
 import type { MessageRow } from "./types";
@@ -23,7 +24,6 @@ interface QueuedItem {
 const IS_SETTINGS_WINDOW =
   new URLSearchParams(window.location.search).get("window") === "settings";
 
-/** Time it takes a person to type this bubble (shown as typing BEFORE bubble appears). */
 function typingDurationMs(text: string): number {
   const chars = Array.from(text).length;
   return Math.min(2800, Math.max(550, 260 + chars * 115));
@@ -95,6 +95,9 @@ export default function App() {
   const doneRef = useRef(false);
   const runningTurnRef = useRef(false);
   const busyRef = useRef(false);
+  const inFlightRef = useRef<{ item: QueuedItem; startMs: number; durMs: number } | null>(null);
+  // True when old turn's backend chat:done has not arrived yet and should be swallowed.
+  const skipNextDoneRef = useRef(false);
 
   const toggleTheme = useCallback(() => {
     setThemeLocal((t) => {
@@ -112,14 +115,13 @@ export default function App() {
         while (true) {
           const item = queueRef.current[0];
           if (!item) {
-            if (doneRef.current) {
+            if (doneRef.current && !skipNextDoneRef.current) {
               setTyping(false);
               busyRef.current = false;
               setBusy(false);
               doneRef.current = false;
               break;
             }
-            // Still thinking / no complete bubble ready yet: stay quiet.
             setTyping(false);
             await sleep(100);
             continue;
@@ -128,28 +130,24 @@ export default function App() {
           if (item.role !== "assistant") {
             queueRef.current.shift();
             setTyping(false);
-            setMessages((ms) => [
-              ...ms,
-              { role: item.role, content: item.content, ts: Date.now() },
-            ]);
+            setMessages((ms) => [...ms, { role: item.role, content: item.content, ts: Date.now() }]);
             continue;
           }
 
-          // BEFORE showing every bubble (including the 1st): show typing for
-          // a duration matching this bubble's length, then send the bubble.
+          const dur = typingDurationMs(item.content);
+          inFlightRef.current = { item, startMs: Date.now(), durMs: dur };
           setTyping(true);
-          await sleep(typingDurationMs(item.content));
+          await sleep(dur);
           setTyping(false);
+          inFlightRef.current = null;
 
           if (queueRef.current[0] === item) {
             queueRef.current.shift();
+            setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
           }
-          setMessages((ms) => [
-            ...ms,
-            { role: "assistant", content: item.content, ts: Date.now() },
-          ]);
         }
       } finally {
+        inFlightRef.current = null;
         runningTurnRef.current = false;
       }
     })();
@@ -188,10 +186,12 @@ export default function App() {
       const regs = await Promise.all([
         listenBubble((e) => {
           if (cancelled) return;
+          if (skipNextDoneRef.current) return; // discard remaining bubbles of superseded turn
           enqueue({ role: "assistant", content: e.text });
         }),
         listenAction((e) => {
           if (cancelled) return;
+          if (skipNextDoneRef.current) return;
           enqueue({ role: "tool", content: e.text });
         }),
         listenError((e) => {
@@ -201,6 +201,11 @@ export default function App() {
         }),
         listenDone(() => {
           if (cancelled) return;
+          if (skipNextDoneRef.current) {
+            // Old turn's done: consume it and keep collecting state for the new user burst.
+            skipNextDoneRef.current = false;
+            return;
+          }
           doneRef.current = true;
           pump();
         }),
@@ -224,9 +229,19 @@ export default function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
+  const lastTypeSentRef = useRef(0);
+  const handleTyping = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypeSentRef.current > 1200) {
+      lastTypeSentRef.current = now;
+      notifyTyping().catch(() => {});
+    }
+  }, []);
+
   const handleClearLocal = useCallback(() => {
     queueRef.current = [];
     doneRef.current = true;
+    skipNextDoneRef.current = false;
     setMessages([]);
     setTyping(false);
     setBusy(false);
@@ -237,19 +252,43 @@ export default function App() {
   const handleSend = useCallback(
     async (text: string) => {
       const t = text.trim();
-      if (!t || busyRef.current) return;
-      queueRef.current = [];
-      doneRef.current = false;
-      busyRef.current = true;
-      setBusy(true);
-      setTyping(false);
-      setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
-      pump();
+      if (!t) return;
+
+      if (busyRef.current) {
+        // Barge-in: decide by time-to-send whether in-flight bubble still goes out.
+        const now = Date.now();
+        const inf = inFlightRef.current;
+        const remaining = inf ? inf.startMs + inf.durMs - now : 0;
+        if (!doneRef.current) {
+          // Old turn still generating -> its remaining bubbles and its done will be discarded.
+          skipNextDoneRef.current = true;
+        }
+        // Keep only in-flight bubble if it is about to go out (<0.8s remaining); drop others.
+        queueRef.current = queueRef.current.filter(
+          (q) => inf && q === inf.item && remaining < 800
+        );
+        doneRef.current = false;
+        setTyping(false);
+        setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
+        pump();
+      } else {
+        queueRef.current = [];
+        doneRef.current = false;
+        skipNextDoneRef.current = false;
+        busyRef.current = true;
+        setBusy(true);
+        setTyping(false);
+        setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
+        pump();
+      }
+
       try {
         await sendMessage(t);
       } catch (e) {
         queueRef.current.push({ role: "error", content: String(e) });
         doneRef.current = true;
+        busyRef.current = false;
+        setBusy(false);
         pump();
       }
     },
@@ -269,6 +308,7 @@ export default function App() {
         theme={themeLocal}
         onToggleTheme={toggleTheme}
         onSend={(t) => void handleSend(t)}
+        onTyping={handleTyping}
         onOpenSettings={() => void openSettingsWindow()}
         onClearLocal={handleClearLocal}
       />

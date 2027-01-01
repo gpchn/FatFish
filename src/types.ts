@@ -28,6 +28,8 @@ export interface ConfigView {
   daily_token_budget: string;
   interests: string;
   msg_toast_enabled: string;
+  quiet_seconds: string;
+  max_collect_seconds: string;
 }
 
 export interface ConfigInput {
@@ -49,6 +51,8 @@ export interface ConfigInput {
   daily_token_budget?: string;
   interests?: string;
   msg_toast_enabled?: string;
+  quiet_seconds?: string;
+  max_collect_seconds?: string;
 }
 
 export interface BubbleEvent {

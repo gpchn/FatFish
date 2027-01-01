@@ -1,12 +1,9 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use tauri::{AppHandle, Manager, State};
 
-use crate::chat::Origin;
-use crate::{chat, llm, memory, settings::AppConfig, AppState};
+use crate::{llm, memory, settings::AppConfig, AppState};
 
 #[tauri::command]
-pub fn send_message(app: AppHandle, state: State<'_, AppState>, text: String) -> Result<(), String> {
+pub fn send_message(state: State<'_, AppState>, text: String) -> Result<(), String> {
     let text = text.trim().to_string();
     if text.is_empty() {
         return Err("消息为空".into());
@@ -16,10 +13,7 @@ pub fn send_message(app: AppHandle, state: State<'_, AppState>, text: String) ->
         AppConfig::load(&conn)
     };
     if !cfg.chat_ready() || !cfg.embed_ready() {
-        return Err("请先在右上角设置里填好聊天模型和记忆 embedding（必填）。".into());
-    }
-    if state.busy.load(Ordering::SeqCst) {
-        return Err("大肥鱼还在回复上一条，稍等一下～".into());
+        return Err("请先在设置里填好聊天模型和记忆 embedding（必填）。".into());
     }
 
     let ts = chrono::Utc::now().timestamp_millis();
@@ -27,13 +21,14 @@ pub fn send_message(app: AppHandle, state: State<'_, AppState>, text: String) ->
         let conn = state.db.lock().unwrap();
         db_add(&conn, &text, ts);
     }
-
-    let db = state.db.clone();
-    let busy = state.busy.clone();
-    tauri::async_runtime::spawn(async move {
-        chat::run_turn(app, db, busy, Some(text), Origin::User, None).await;
-    });
+    // Hand over to turn-taking loop (collect burst -> judge reply/wait/silent).
+    crate::turn_loop::push_user(text, ts);
     Ok(())
+}
+
+#[tauri::command]
+pub fn notify_user_typing() {
+    crate::turn_loop::push_typing();
 }
 
 fn db_add(conn: &rusqlite::Connection, text: &str, ts: i64) {
@@ -119,6 +114,4 @@ pub fn open_settings(app: AppHandle) {
     }
 }
 
-// Keep AtomicBool import used.
-#[allow(dead_code)]
-fn _unused(_b: &AtomicBool) {}
+

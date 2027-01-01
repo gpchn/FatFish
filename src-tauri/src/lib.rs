@@ -10,6 +10,7 @@ mod scheduler;
 mod settings;
 mod state;
 mod tools;
+mod turn_loop;
 
 use state::AppState;
 use tauri::{
@@ -63,6 +64,16 @@ pub fn run() {
             }
             tray.build(app)?;
 
+            // ---- Turn-taking engine (burst collection + reply decision) ----
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            turn_loop::init_sender(tx);
+            tauri::async_runtime::spawn(turn_loop::run_loop(
+                app.handle().clone(),
+                db_arc.clone(),
+                busy_arc.clone(),
+                rx,
+            ));
+
             // ---- Autonomous background engine ----
             tauri::async_runtime::spawn(scheduler::main_loop(
                 app.handle().clone(),
@@ -80,6 +91,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::send_message,
+            commands::notify_user_typing,
             commands::list_messages,
             commands::get_config,
             commands::save_config,

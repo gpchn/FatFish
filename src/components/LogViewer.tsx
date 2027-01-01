@@ -11,7 +11,7 @@ export interface LogEntry {
   detail: string;
 }
 
-const FILTERS = ["全部", "工具", "模型", "自主生活", "记忆", "聊天", "提醒"] as const;
+const FILTERS = ["全部", "判断", "工具", "模型", "自主生活", "记忆", "聊天", "提醒"] as const;
 
 function fmtClock(ts: number): string {
   const d = new Date(ts);

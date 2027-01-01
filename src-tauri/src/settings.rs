@@ -25,6 +25,8 @@ pub struct AppConfig {
     pub daily_token_budget: String,
     pub interests: String,
     pub msg_toast_enabled: String,
+    pub quiet_seconds: String,
+    pub max_collect_seconds: String,
 }
 
 impl AppConfig {
@@ -49,6 +51,8 @@ impl AppConfig {
             daily_token_budget: g("daily_token_budget"),
             interests: g("interests"),
             msg_toast_enabled: g("msg_toast_enabled"),
+            quiet_seconds: g("quiet_seconds"),
+            max_collect_seconds: g("max_collect_seconds"),
         };
         c.apply_defaults();
         c
@@ -79,6 +83,12 @@ impl AppConfig {
         if self.msg_toast_enabled.trim().is_empty() {
             self.msg_toast_enabled = "0".into();
         }
+        if self.quiet_seconds.trim().is_empty() {
+            self.quiet_seconds = "3".into();
+        }
+        if self.max_collect_seconds.trim().is_empty() {
+            self.max_collect_seconds = "18".into();
+        }
     }
 
     pub fn save(&self, conn: &Connection) {
@@ -101,6 +111,8 @@ impl AppConfig {
             ("daily_token_budget", &self.daily_token_budget),
             ("interests", &self.interests),
             ("msg_toast_enabled", &self.msg_toast_enabled),
+            ("quiet_seconds", &self.quiet_seconds),
+            ("max_collect_seconds", &self.max_collect_seconds),
         ];
         for (k, v) in pairs {
             db::embed_setting(conn, k, v);
@@ -169,6 +181,16 @@ impl AppConfig {
 
     pub fn msg_toast_on(&self) -> bool {
         self.msg_toast_enabled.trim() == "1"
+    }
+
+    pub fn quiet_ms(&self) -> i64 {
+        let v = self.quiet_seconds.trim().parse::<f64>().unwrap_or(3.0);
+        (v.clamp(1.0, 15.0) * 1000.0) as i64
+    }
+
+    pub fn max_collect_ms(&self) -> i64 {
+        let v = self.max_collect_seconds.trim().parse::<f64>().unwrap_or(18.0);
+        (v.clamp(5.0, 60.0) * 1000.0) as i64
     }
 
     pub fn autonomy_on(&self) -> bool {
