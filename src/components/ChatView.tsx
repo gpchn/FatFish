@@ -135,7 +135,7 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-[#e5e5e5] bg-[#f7f7f7] px-4 py-2.5">
         <div className="min-w-0">
           <div className="text-[15px] font-medium text-[#191919]">
-            {busy || typing ? "对方正在输入…" : "助手"}
+            {typing ? "对方正在输入…" : "助手"}
           </div>
         </div>
         <button
@@ -163,16 +163,7 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
           <Bubble key={`${i}-${m.role}`} role={m.role} content={m.content} />
         ))}
 
-        {typing && (
-          <div className="msg-in flex items-start gap-2.5 px-4">
-            <PeerAvatar />
-            <div className="flex items-center gap-1 rounded-[4px] border border-[#e5e5e5] bg-white px-3.5 py-3">
-              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#9a9a9a]" />
-              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#9a9a9a]" />
-              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#9a9a9a]" />
-            </div>
-          </div>
-        )}
+
       </main>
 
       {/* Bottom composer (classic IM layout) */}
