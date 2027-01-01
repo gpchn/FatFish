@@ -69,7 +69,7 @@ export default function App() {
 
           if (item.role !== "assistant") {
             setTyping(false);
-            setMessages((ms) => [...ms, { role: item.role, content: item.content }]);
+            setMessages((ms) => [...ms, { role: item.role, content: item.content, ts: Date.now() }]);
             continue;
           }
 
@@ -81,7 +81,7 @@ export default function App() {
             setTyping(false);
           }
 
-          setMessages((ms) => [...ms, { role: "assistant", content: item.content }]);
+          setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
           emittedInTurnRef.current += 1;
         }
       } finally {
@@ -120,6 +120,7 @@ export default function App() {
             .map((r) => ({
               role: (r.role === "tool" ? "tool" : r.role === "user" ? "user" : "assistant") as DisplayRole,
               content: r.content,
+              ts: r.ts,
             }))
         );
       } catch {
@@ -178,7 +179,7 @@ export default function App() {
     busyRef.current = true;
     setBusy(true);
     setTyping(false);
-    setMessages((ms) => [...ms, { role: "user", content: t }]);
+    setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
     try {
       await sendMessage(t);
     } catch (e) {
