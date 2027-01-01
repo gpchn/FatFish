@@ -40,6 +40,9 @@ body {
   --wx-pill: rgba(0, 0, 0, 0.06);
   --wx-send-idle-bg: #e5e5e5;
   --wx-send-idle-text: #aaaaaa;
+  --wx-menu-bg: #efefef;
+  --wx-btn-bg: #f4f4f4;
+  --wx-btn-border: #d5d5d5;
 }
 
 .wx-dark {
@@ -66,6 +69,9 @@ body {
   --wx-pill: rgba(255, 255, 255, 0.07);
   --wx-send-idle-bg: #323232;
   --wx-send-idle-text: #777777;
+  --wx-menu-bg: #2b2b2b;
+  --wx-btn-bg: #2d2d2d;
+  --wx-btn-border: #3d3d3d;
 }
 
 @keyframes msg-in {

@@ -24,6 +24,9 @@ export interface ConfigView {
   night_end: string;
   min_interval: string;
   toast_enabled: string;
+  autonomy_enabled: string;
+  daily_token_budget: string;
+  interests: string;
 }
 
 export interface ConfigInput {
@@ -41,6 +44,9 @@ export interface ConfigInput {
   night_end?: string;
   min_interval?: string;
   toast_enabled?: string;
+  autonomy_enabled?: string;
+  daily_token_budget?: string;
+  interests?: string;
 }
 
 export interface BubbleEvent {

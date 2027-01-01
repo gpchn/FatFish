@@ -3,6 +3,7 @@ import type { ConfigInput, ConfigView } from "../types";
 import { getConfig, saveConfig, testConnection } from "../lib/tauri";
 
 type FormState = Record<keyof ConfigView, string>;
+type Category = "model" | "general" | "about";
 
 const DEFAULT_FORM: FormState = {
   chat_base_url: "",
@@ -19,141 +20,217 @@ const DEFAULT_FORM: FormState = {
   night_end: "08:00",
   min_interval: "90",
   toast_enabled: "1",
+  autonomy_enabled: "1",
+  daily_token_budget: "200000",
+  interests: "",
 };
 
-const inputStyle = {
-  background: "var(--wx-search-bg)",
+type IconKind = "model" | "gear" | "info" | "moon" | "sun";
+
+function MenuIcon({ kind }: { kind: IconKind }) {
+  const common = {
+    width: 19,
+    height: 19,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
+  if (kind === "model") {
+    return (
+      <svg {...common}>
+        <circle cx="9" cy="10" r="6" />
+        <path d="M4.5 16.5L3.5 19.5l3.5-1.2" />
+        <circle cx="7" cy="10" r="0.6" fill="currentColor" />
+        <circle cx="11" cy="10" r="0.6" fill="currentColor" />
+        <path d="M17.5 11.5a5 5 0 0 1-4 6.5" />
+      </svg>
+    );
+  }
+  if (kind === "gear") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <circle cx="12" cy="12" r="9" />
+      <line x1="12" y1="11" x2="12" y2="16" />
+      <circle cx="12" cy="8" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className={`relative h-[22px] w-10 shrink-0 rounded-full transition ${
+        on ? "bg-[#07c160]" : "bg-[#8a8a8a]"
+      }`}
+    >
+      <span
+        className={`absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full bg-white shadow transition-transform ${
+          on ? "translate-x-[18px]" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
+
+function PillButton({
+  onClick,
+  disabled,
+  children,
+}: {
+  onClick?: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="rounded-[5px] border px-3 py-1 text-xs transition hover:opacity-80 disabled:opacity-50 shrink-0"
+      style={{
+        background: "var(--wx-btn-bg)",
+        color: "var(--wx-text)",
+        borderColor: "var(--wx-btn-border)",
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function GroupTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="px-1 pt-2 pb-2 text-[13px] font-medium text-[var(--wx-subtext)]">
+      {children}
+    </div>
+  );
+}
+
+function Row({
+  label,
+  desc,
+  last,
+  children,
+}: {
+  label: string;
+  desc?: string;
+  last?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-4 py-3.5 px-1 ${
+        last ? "" : "border-b"
+      }`}
+      style={last ? undefined : { borderColor: "var(--wx-border)" }}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] leading-snug text-[var(--wx-text)]">{label}</div>
+        {desc && (
+          <div className="mt-0.5 text-xs leading-snug text-[var(--wx-muted)]">{desc}</div>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+const textInputStyle = {
+  background: "var(--wx-input-bg)",
   color: "var(--wx-text)",
   borderColor: "var(--wx-input-border)",
 } as const;
 
-function Field({
-  label,
-  required,
+function WideInput({
   value,
   onChange,
   placeholder,
   secret,
-  type = "text",
 }: {
-  label: string;
-  required?: boolean;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   secret?: boolean;
-  type?: string;
 }) {
   const [show, setShow] = useState(false);
-  const inputType = secret ? (show ? "text" : "password") : type;
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs text-[var(--wx-muted)]">
-        {label}
-        {required && <span className="ml-1 text-[#e64340]">*</span>}
-      </span>
-      <div className="relative">
-        <input
-          type={inputType}
-          value={value}
-          placeholder={placeholder}
-          onChange={(e) => onChange(e.target.value)}
-          spellCheck={false}
-          style={inputStyle}
-          className={`w-full rounded-[4px] border px-2.5 py-1.5 text-[13px] focus:border-[#07c160] placeholder:text-[var(--wx-muted)] ${
-            secret ? "pr-12" : ""
-          }`}
-        />
-        {secret && (
-          <button
-            type="button"
-            onClick={() => setShow((s) => !s)}
-            className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] text-[var(--wx-muted)] hover:opacity-80"
-          >
-            {show ? "隐藏" : "显示"}
-          </button>
-        )}
-      </div>
-    </label>
-  );
-}
-
-function Section({
-  title,
-  desc,
-  children,
-}: {
-  title: string;
-  desc?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      className="rounded-[6px] border p-4"
-      style={{
-        background: "var(--wx-peer-bubble)",
-        borderColor: "var(--wx-input-border)",
-      }}
-    >
-      <div className="mb-3 text-[13px] font-medium text-[var(--wx-text)]">{title}</div>
-      {desc && (
-        <p className="mb-3 -mt-1.5 text-xs leading-relaxed text-[var(--wx-muted)]">{desc}</p>
-      )}
-      <div className="space-y-3">{children}</div>
-    </section>
-  );
-}
-
-type TestState = { loading: boolean; ok?: boolean; text?: string };
-
-function TestButton({
-  state,
-  label,
-  onClick,
-}: {
-  state: TestState;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <div>
-      <button
-        type="button"
-        disabled={state.loading}
-        onClick={onClick}
-        style={inputStyle}
-        className="rounded-[4px] border px-3 py-1.5 text-xs transition hover:opacity-80 disabled:opacity-50"
-      >
-        {state.loading ? "测试中…" : label}
-      </button>
-      {state.text && (
-        <div
-          className={`mt-2 text-xs leading-relaxed break-words ${
-            state.ok ? "text-[#07c160]" : "text-[#e64340]"
-          }`}
+    <div className="relative flex items-center">
+      <input
+        type={secret && !show ? "password" : "text"}
+        value={value}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        style={textInputStyle}
+        className={`w-[290px] rounded-[5px] border px-2.5 py-1.5 text-[12.5px] focus:border-[#07c160] placeholder:text-[var(--wx-muted)] ${
+          secret ? "pr-11" : ""
+        }`}
+      />
+      {secret && (
+        <button
+          type="button"
+          onClick={() => setShow((s) => !s)}
+          className="absolute right-1.5 text-[11px] text-[var(--wx-muted)] hover:opacity-80"
         >
-          {state.text}
-        </div>
+          {show ? "隐藏" : "显示"}
+        </button>
       )}
     </div>
   );
 }
 
+function SmallInput({
+  value,
+  onChange,
+  width = "w-20",
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  width?: string;
+  placeholder?: string;
+}) {
+  return (
+    <input
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+      style={textInputStyle}
+      className={`${width} rounded-[4px] border px-2 py-1 text-center text-[12.5px] focus:border-[#07c160]`}
+    />
+  );
+}
+
+type TestState = { loading: boolean; ok?: boolean; text?: string };
+
 export default function SettingsView({ onBack }: { onBack: () => void }) {
+  const [cat, setCat] = useState<Category>("model");
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [chatTest, setChatTest] = useState<TestState>({ loading: false });
   const [embedTest, setEmbedTest] = useState<TestState>({ loading: false });
-  const [showReflect, setShowReflect] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
         const v: ConfigView = await getConfig();
         setForm({ ...DEFAULT_FORM, ...v });
-        if (v.reflect_model?.trim()) setShowReflect(true);
       } catch {
         /* defaults */
       } finally {
@@ -166,15 +243,11 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
-  function toInput(): ConfigInput {
-    return { ...form };
-  }
-
   async function runTest(kind: "chat" | "embed") {
     const setter = kind === "chat" ? setChatTest : setEmbedTest;
     setter({ loading: true });
     try {
-      const text = await testConnection(kind, toInput());
+      const text = await testConnection(kind, { ...form } as ConfigInput);
       setter({ loading: false, ok: true, text });
     } catch (e) {
       setter({ loading: false, ok: false, text: String(e) });
@@ -185,9 +258,8 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
     setSaving(true);
     setSaveMsg(null);
     try {
-      await saveConfig(toInput());
+      await saveConfig({ ...form } as ConfigInput);
       setSaveMsg({ ok: true, text: "已保存" });
-      window.setTimeout(() => onBack(), 500);
     } catch (e) {
       setSaveMsg({ ok: false, text: String(e) });
     } finally {
@@ -195,126 +267,216 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
     }
   }
 
+  const menu: { id: Category; label: string; icon: IconKind }[] = [
+    { id: "model", label: "模型接口", icon: "model" },
+    { id: "general", label: "通用", icon: "gear" },
+    { id: "about", label: "关于", icon: "info" },
+  ];
+
   return (
     <div
-      className="flex h-full flex-col text-[var(--wx-text)]"
+      className="flex h-full w-full flex-col text-[var(--wx-text)]"
       style={{ background: "var(--wx-chat)" }}
     >
-      <header
-        className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5"
-        style={{
-          background: "var(--wx-header)",
-          borderColor: "var(--wx-input-border)",
-        }}
-      >
-        <button
-          onClick={onBack}
-          aria-label="返回"
-          className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[var(--wx-icon)] hover:opacity-75"
+      <div className="flex min-h-0 flex-1">
+        {/* Left menu */}
+        <aside
+          className="flex w-[176px] shrink-0 flex-col pt-3 select-none"
+          style={{ background: "var(--wx-menu-bg)" }}
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
-        <span className="text-[15px] font-medium">设置</span>
-      </header>
-
-      <main className="slim-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
-        {loading ? (
-          <div className="py-16 text-center text-xs text-[var(--wx-muted)]">正在加载…</div>
-        ) : (
-          <>
-            <Section title="聊天模型" desc="OpenAI 兼容接口（/chat/completions）">
-              <Field label="Base URL" required value={form.chat_base_url} onChange={(v) => set("chat_base_url", v)} placeholder="https://api.openai.com/v1" />
-              <Field label="API Key" required secret value={form.chat_api_key} onChange={(v) => set("chat_api_key", v)} placeholder="sk-..." />
-              <div className="grid grid-cols-[1fr_84px] gap-2.5">
-                <Field label="模型名" required value={form.chat_model} onChange={(v) => set("chat_model", v)} placeholder="gpt-4o-mini / deepseek-chat" />
-                <Field label="温度" value={form.chat_temperature} onChange={(v) => set("chat_temperature", v)} placeholder="0.9" />
-              </div>
-              <TestButton state={chatTest} label="测试连接" onClick={() => void runTest("chat")} />
-            </Section>
-
-            <Section title="记忆 Embedding" desc="用于语义记忆检索，接口需支持 /embeddings。">
-              <Field label="Base URL" required value={form.embed_base_url} onChange={(v) => set("embed_base_url", v)} placeholder="https://api.siliconflow.cn/v1" />
-              <Field label="API Key" required secret value={form.embed_api_key} onChange={(v) => set("embed_api_key", v)} placeholder="sk-..." />
-              <Field label="模型名" required value={form.embed_model} onChange={(v) => set("embed_model", v)} placeholder="BAAI/bge-m3" />
-              <TestButton state={embedTest} label="测试连接" onClick={() => void runTest("embed")} />
-            </Section>
-
-            <Section title="主动消息">
-              <div className="grid grid-cols-2 gap-2.5">
-                <Field label="夜间免打扰开始" value={form.night_start} onChange={(v) => set("night_start", v)} placeholder="00:00" />
-                <Field label="夜间免打扰结束" value={form.night_end} onChange={(v) => set("night_end", v)} placeholder="08:00" />
-              </div>
-              <Field label="最小间隔（分钟）" type="number" value={form.min_interval} onChange={(v) => set("min_interval", v)} placeholder="90" />
-              <div className="flex items-center justify-between py-1">
-                <span className="text-[13px] text-[var(--wx-text)]">重要消息桌面通知</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={form.toast_enabled === "1"}
-                  onClick={() => set("toast_enabled", form.toast_enabled === "1" ? "0" : "1")}
-                  className={`relative h-5.5 w-10 rounded-full transition ${
-                    form.toast_enabled === "1" ? "bg-[#07c160]" : "bg-[#888888]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
-                      form.toast_enabled === "1" ? "translate-x-[18px]" : "translate-x-0"
-                    }`}
-                  />
-                </button>
-              </div>
-            </Section>
-
-            <section
-              className="rounded-[6px] border"
-              style={{
-                background: "var(--wx-peer-bubble)",
-                borderColor: "var(--wx-input-border)",
-              }}
-            >
+          {menu.map((m) => {
+            const active = cat === m.id;
+            return (
               <button
+                key={m.id}
                 type="button"
-                onClick={() => setShowReflect((s) => !s)}
-                className="flex w-full items-center justify-between px-4 py-3 text-[13px] text-[var(--wx-text)]"
+                onClick={() => setCat(m.id)}
+                className={`flex items-center gap-2.5 px-4 py-3 text-[13.5px] transition ${
+                  active
+                    ? "bg-[#07c160] text-white"
+                    : "text-[var(--wx-subtext)] hover:bg-black/5"
+                }`}
               >
-                <span>自省模型（可选）</span>
-                <span className="text-xs text-[var(--wx-muted)]">{showReflect ? "收起" : "展开"}</span>
+                <MenuIcon kind={m.icon} />
+                <span>{m.label}</span>
               </button>
-              {showReflect && (
-                <div className="space-y-3 border-t px-4 pt-3 pb-4" style={{ borderColor: "var(--wx-input-border)" }}>
-                  <p className="text-xs text-[var(--wx-muted)]">用于后台判断，不填则沿用聊天模型。</p>
-                  <Field label="Base URL" value={form.reflect_base_url} onChange={(v) => set("reflect_base_url", v)} placeholder="留空则使用聊天 Base URL" />
-                  <Field label="API Key" secret value={form.reflect_api_key} onChange={(v) => set("reflect_api_key", v)} placeholder="留空则使用聊天 Key" />
-                  <Field label="模型名" value={form.reflect_model} onChange={(v) => set("reflect_model", v)} placeholder="如 Qwen/Qwen2.5-7B-Instruct" />
-                </div>
-              )}
-            </section>
-          </>
-        )}
-      </main>
+            );
+          })}
+        </aside>
 
-      <footer
-        className="border-t px-4 py-3"
-        style={{
-          background: "var(--wx-header)",
-          borderColor: "var(--wx-input-border)",
-        }}
-      >
-        {saveMsg && (
-          <div className={`mb-2 text-xs ${saveMsg.ok ? "text-[#07c160]" : "text-[#e64340]"}`}>
-            {saveMsg.text}
+        {/* Right pane */}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="关闭设置"
+            title="返回聊天"
+            className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded text-[var(--wx-icon)] hover:opacity-70 z-10"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <line x1="5" y1="5" x2="19" y2="19" />
+              <line x1="19" y1="5" x2="5" y2="19" />
+            </svg>
+          </button>
+
+          <div className="slim-scroll flex-1 overflow-y-auto px-8 pt-6 pb-24">
+            {loading ? (
+              <div className="py-20 text-center text-xs text-[var(--wx-muted)]">正在加载…</div>
+            ) : cat === "model" ? (
+              <>
+                <GroupTitle>聊天模型</GroupTitle>
+                <Row label="Base URL" desc="OpenAI 兼容接口地址（/chat/completions）">
+                  <WideInput value={form.chat_base_url} onChange={(v) => set("chat_base_url", v)} placeholder="https://api.openai.com/v1" />
+                </Row>
+                <Row label="API Key">
+                  <WideInput secret value={form.chat_api_key} onChange={(v) => set("chat_api_key", v)} placeholder="sk-..." />
+                </Row>
+                <Row label="模型与温度">
+                  <div className="flex items-center gap-2">
+                    <WideInput value={form.chat_model} onChange={(v) => set("chat_model", v)} placeholder="模型名" />
+                    <SmallInput value={form.chat_temperature} onChange={(v) => set("chat_temperature", v)} width="w-16" placeholder="0.9" />
+                  </div>
+                </Row>
+                <Row label="连接测试" desc="验证当前填写的聊天接口能否正常响应" last>
+                  <PillButton disabled={chatTest.loading} onClick={() => void runTest("chat")}>
+                    {chatTest.loading ? "测试中…" : "测试连接"}
+                  </PillButton>
+                </Row>
+                {chatTest.text && (
+                  <div className={`py-1.5 text-xs break-words ${chatTest.ok ? "text-[#07c160]" : "text-[#e64340]"}`}>
+                    {chatTest.text}
+                  </div>
+                )}
+
+                <div className="mt-5">
+                  <GroupTitle>记忆 Embedding（必填）</GroupTitle>
+                </div>
+                <Row label="Base URL" desc="用于语义记忆的 /embeddings 接口地址">
+                  <WideInput value={form.embed_base_url} onChange={(v) => set("embed_base_url", v)} placeholder="https://api.siliconflow.cn/v1" />
+                </Row>
+                <Row label="API Key">
+                  <WideInput secret value={form.embed_api_key} onChange={(v) => set("embed_api_key", v)} placeholder="sk-..." />
+                </Row>
+                <Row label="模型名">
+                  <WideInput value={form.embed_model} onChange={(v) => set("embed_model", v)} placeholder="BAAI/bge-m3" />
+                </Row>
+                <Row label="连接测试" last>
+                  <PillButton disabled={embedTest.loading} onClick={() => void runTest("embed")}>
+                    {embedTest.loading ? "测试中…" : "测试连接"}
+                  </PillButton>
+                </Row>
+                {embedTest.text && (
+                  <div className={`py-1.5 text-xs break-words ${embedTest.ok ? "text-[#07c160]" : "text-[#e64340]"}`}>
+                    {embedTest.text}
+                  </div>
+                )}
+              </>
+            ) : cat === "general" ? (
+              <>
+                <GroupTitle>自主生活</GroupTitle>
+                <Row
+                  label="开启自主生活"
+                  desc="空闲时它按兴趣联网查真实资料、记笔记、写日记"
+                >
+                  <Switch
+                    on={form.autonomy_enabled === "1"}
+                    onChange={(v) => set("autonomy_enabled", v ? "1" : "0")}
+                  />
+                </Row>
+                <Row
+                  label="每日自主活动额度"
+                  desc={`已用预算估算值记在本地；设为 0 则今天不再自主探索`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--wx-muted)]">
+                    <SmallInput
+                      value={form.daily_token_budget}
+                      onChange={(v) => set("daily_token_budget", v)}
+                      width="w-24"
+                    />
+                    <span>token 上限</span>
+                  </div>
+                </Row>
+                <Row label="兴趣清单" desc="多个话题用逗号分隔，它自己也会通过工具往里加" last>
+                  <WideInput value={form.interests} onChange={(v) => set("interests", v)} placeholder="例如：数码科技, 足球" />
+                </Row>
+
+                <div className="mt-5">
+                  <GroupTitle>主动消息与免打扰</GroupTitle>
+                </div>
+                <Row label="夜间免打扰" desc="这段时间不主动找你闲聊">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--wx-muted)]">
+                    <SmallInput value={form.night_start} onChange={(v) => set("night_start", v)} width="w-16" />
+                    <span>至</span>
+                    <SmallInput value={form.night_end} onChange={(v) => set("night_end", v)} width="w-16" />
+                  </div>
+                </Row>
+                <Row label="主动消息最小间隔">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--wx-muted)]">
+                    <span>至少间隔</span>
+                    <SmallInput value={form.min_interval} onChange={(v) => set("min_interval", v)} width="w-16" />
+                    <span>分钟</span>
+                  </div>
+                </Row>
+                <Row label="重要消息桌面通知" desc="提醒和重要的任务汇报弹 Windows 通知" last>
+                  <Switch on={form.toast_enabled === "1"} onChange={(v) => set("toast_enabled", v ? "1" : "0")} />
+                </Row>
+
+                <div className="mt-5">
+                  <GroupTitle>自省模型（可选）</GroupTitle>
+                </div>
+                <Row label="模型名" desc="高频自省判断用的便宜模型，留空沿用聊天模型">
+                  <WideInput value={form.reflect_model} onChange={(v) => set("reflect_model", v)} placeholder="留空沿用聊天模型" />
+                </Row>
+                <Row label="Base URL">
+                  <WideInput value={form.reflect_base_url} onChange={(v) => set("reflect_base_url", v)} placeholder="留空沿用聊天 Base URL" />
+                </Row>
+                <Row label="API Key" last>
+                  <WideInput secret value={form.reflect_api_key} onChange={(v) => set("reflect_api_key", v)} placeholder="留空沿用聊天 Key" />
+                </Row>
+              </>
+            ) : (
+              <>
+                <GroupTitle>关于</GroupTitle>
+                <Row label="应用名称" last>
+                  <span className="text-xs text-[var(--wx-muted)]">大肥鱼 FatFish 0.1.0</span>
+                </Row>
+                <div className="mt-4">
+                  <GroupTitle>存储与安全说明</GroupTitle>
+                </div>
+                <Row label="数据存储方式" desc="聊天记录、记忆和配置保存在本地 SQLite，便携目录 data\ 下">
+                  <span />
+                </Row>
+                <Row label="密钥说明" desc="API Key 在本地数据库中明文保存，请勿把 data 目录分享给别人" last>
+                  <span />
+                </Row>
+              </>
+            )}
           </div>
-        )}
-        <button
-          onClick={() => void handleSave()}
-          disabled={saving || loading}
-          className="w-full rounded-[4px] bg-[#07c160] py-2 text-[13px] font-medium text-white transition hover:bg-[#06ad56] disabled:opacity-50"
-        >
-          {saving ? "保存中…" : "保存"}
-        </button>
-      </footer>
+
+          {/* Sticky save bar */}
+          <div
+            className="absolute bottom-0 left-0 right-0 flex items-center justify-end gap-3 border-t px-6 py-2.5"
+            style={{
+              background: "var(--wx-header)",
+              borderColor: "var(--wx-border)",
+            }}
+          >
+            {saveMsg && (
+              <span className={`mr-auto text-xs ${saveMsg.ok ? "text-[#07c160]" : "text-[#e64340]"}`}>
+                {saveMsg.text}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving || loading}
+              className="rounded-[4px] bg-[#07c160] px-6 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#06ad56] disabled:opacity-50"
+            >
+              {saving ? "保存中…" : "保存"}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
