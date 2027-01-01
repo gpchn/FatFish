@@ -388,8 +388,11 @@ export default function ChatView({
       >
         <div className="flex items-center gap-2 px-3 pt-3.5 pb-2.5">
           <div
-            className="flex h-8 flex-1 items-center gap-1.5 rounded-[5px] px-2.5"
-            style={{ background: "var(--wx-search-bg)" }}
+            className="flex h-8 flex-1 items-center gap-1.5 rounded-[5px] border px-2.5"
+            style={{
+              background: "var(--wx-search-bg)",
+              borderColor: "var(--wx-border)",
+            }}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--wx-muted)" strokeWidth="2" strokeLinecap="round">
               <circle cx="11" cy="11" r="7.5" />
@@ -520,6 +523,7 @@ export default function ChatView({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
               rows={2}
+              style={{ caretColor: "#07c160" }}
               className="slim-scroll flex-1 resize-none bg-transparent px-1 text-[14px] leading-[1.5] text-[var(--wx-text)]"
             />
 
