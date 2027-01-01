@@ -42,7 +42,7 @@ pub fn init(app: AppHandle) {
     write(
         "info",
         "系统",
-        "日志系统已启动（开始记录后台活动）".into(),
+        "日志系统已启动（开始记录后台活动）",
         format!("日志文件位于 {}", log_file_path().display()),
     );
 }
