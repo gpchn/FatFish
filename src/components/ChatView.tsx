@@ -221,7 +221,7 @@ export default function ChatView({
 
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : undefined;
   const preview = useMemo(() => {
-    if (!lastMsg) return "开始聊天吧";
+    if (!lastMsg) return "";
     return lastMsg.content.replace(/\s+/g, " ").slice(0, 22);
   }, [lastMsg]);
 
@@ -516,9 +516,9 @@ export default function ChatView({
         </header>
 
         <main ref={scrollRef} className="slim-scroll flex-1 space-y-4 overflow-y-auto py-4">
-          {visibleMessages.length === 0 && (
+          {visibleMessages.length === 0 && searchOpen && searchQuery.trim() !== "" && (
             <div className="mt-24 text-center text-xs text-[var(--wx-time)]">
-              {searchOpen && searchQuery.trim() ? "没有找到相关聊天内容" : "开始聊天吧"}
+              没有找到相关聊天内容
             </div>
           )}
 
