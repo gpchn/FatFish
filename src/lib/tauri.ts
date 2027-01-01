@@ -1,0 +1,58 @@
+import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
+import type { ConfigInput, ConfigView, MessageRow } from "../types";
+
+export type UnlistenFn = () => void;
+
+export interface BubbleEvent {
+  text: string;
+  bubble_index: number;
+  origin: string;
+  has_more: boolean;
+}
+
+export interface TypingEvent {
+  typing: boolean;
+}
+
+export interface ActionEvent {
+  text: string;
+}
+
+export interface ErrorEvent {
+  message: string;
+}
+
+export const listenBubble = (cb: (e: BubbleEvent) => void): Promise<UnlistenFn> =>
+  listen<BubbleEvent>("chat:bubble", (ev) => cb(ev.payload));
+
+export const listenTyping = (cb: (e: TypingEvent) => void): Promise<UnlistenFn> =>
+  listen<TypingEvent>("chat:typing", (ev) => cb(ev.payload));
+
+export const listenAction = (cb: (e: ActionEvent) => void): Promise<UnlistenFn> =>
+  listen<ActionEvent>("chat:action", (ev) => cb(ev.payload));
+
+export const listenError = (cb: (e: ErrorEvent) => void): Promise<UnlistenFn> =>
+  listen<ErrorEvent>("chat:error", (ev) => cb(ev.payload));
+
+export const listenDone = (cb: () => void): Promise<UnlistenFn> =>
+  listen("chat:done", () => cb());
+
+export const sendMessage = (text: string): Promise<void> =>
+  invoke("send_message", { text });
+
+export const listMessages = (limit = 500): Promise<MessageRow[]> =>
+  invoke("list_messages", { limit });
+
+export const getConfig = (): Promise<ConfigView> => invoke("get_config");
+
+export const saveConfig = (cfg: ConfigInput): Promise<void> =>
+  invoke("save_config", { cfg });
+
+export const testConnection = (
+  kind: "chat" | "embed",
+  cfg: ConfigInput
+): Promise<string> => invoke("test_connection", { kind, cfg });
+
+export const notifyWindowFocused = (): Promise<void> =>
+  invoke("on_window_focused");

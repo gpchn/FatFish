@@ -1,0 +1,24 @@
+[package]
+name = "fatfish"
+version = "0.1.0"
+description = "FatFish - AI roleplay companion"
+edition = "2021"
+
+[lib]
+name = "fatfish_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+tokio = { version = "1", features = ["full"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = "0.4"
+rand = "0.8"
+futures-util = "0.3"
