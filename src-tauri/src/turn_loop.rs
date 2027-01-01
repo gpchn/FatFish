@@ -8,7 +8,7 @@ use tauri::AppHandle;
 
 use crate::{chat, db, llm, memory, settings};
 
-enum TurnCmd {
+pub enum TurnCmd {
     UserMsg { text: String, ts: i64 },
     Typing,
 }
@@ -271,6 +271,13 @@ pub async fn run_loop(
             }
         };
 
+        crate::logs::write(
+            "info",
+            "判断",
+            format!("进入攒话（{} 条），静默窗口 {} 秒", burst.len(), load_cfg(&db).quiet_ms() / 1000),
+            String::new(),
+        );
+
         // 2. Collect burst until quiet window satisfied (with max collect cap).
         loop {
             let cfg = load_cfg(&db);
@@ -286,13 +293,6 @@ pub async fn run_loop(
             let hard = burst_start + cfg.max_collect_ms();
             let now = now_ms();
             deadline = if hard <= now { now + 30 } else { deadline.min(hard) }.max(now + 30);
-
-            crate::logs::write(
-                "info",
-                "判断",
-                format!("攒话中（{} 条）· 窗口 {} 秒", burst.len(), (q_ms / 1000).to_string()),
-                String::new(),
-            );
 
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis((deadline - now_ms()).max(20) as u64)) => {

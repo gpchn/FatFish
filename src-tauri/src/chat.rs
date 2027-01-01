@@ -198,6 +198,7 @@ pub async fn run_turn(
     motivation: Option<String>,
 ) {
     if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        events::emit_done(&app);
         return;
     }
     let _guard = BusyGuard(busy);
