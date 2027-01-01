@@ -347,7 +347,7 @@ export default function ChatView({
             <RailButton label="通讯录">
               <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="9.5" cy="8" r="3.2" />
-                <path d="M3 19.5c.2-3.8 2.7-5.7 6.5-5.7s6.3 1.9 6.5 5.7" />
+                <path d="M3.2 19.5C3.4 15.7 5.9 13.8 9.5 13.8C13.1 13.8 15.6 15.7 15.8 19.5Z" />
                 <line x1="18" y1="9.5" x2="22" y2="9.5" />
                 <line x1="18" y1="13" x2="22" y2="13" />
               </svg>
@@ -362,15 +362,12 @@ export default function ChatView({
               </svg>
             </RailButton>
 
-            {/* 4. Compass circle with diagonal needle and tiny red badge dot */}
+            {/* 4. Compass circle with diagonal needle */}
             <RailButton label="发现">
-              <span className="relative inline-flex items-center justify-center">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="9" />
-                  <line x1="8.6" y1="15.4" x2="15.4" y2="8.6" />
-                </svg>
-                <span className="absolute -top-0.5 -right-0.5 h-[7px] w-[7px] rounded-full bg-[#fa5151]" />
-              </span>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <line x1="8.6" y1="15.4" x2="15.4" y2="8.6" />
+              </svg>
             </RailButton>
           </div>
         </div>
