@@ -21,22 +21,9 @@ const DEFAULT_FORM: FormState = {
   toast_enabled: "1",
 };
 
-function Badge({ text, tone }: { text: string; tone: "req" | "opt" }) {
-  return (
-    <span
-      className={`ml-2 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-        tone === "req"
-          ? "bg-amber-400/15 text-amber-300"
-          : "bg-slate-500/15 text-slate-400"
-      }`}
-    >
-      {text}
-    </span>
-  );
-}
-
 function Field({
   label,
+  required,
   value,
   onChange,
   placeholder,
@@ -44,6 +31,7 @@ function Field({
   type = "text",
 }: {
   label: string;
+  required?: boolean;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -54,7 +42,10 @@ function Field({
   const inputType = secret ? (show ? "text" : "password") : type;
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs text-slate-400">{label}</span>
+      <span className="mb-1 block text-xs text-[#555]">
+        {label}
+        {required && <span className="ml-1 text-[#e64340]">*</span>}
+      </span>
       <div className="relative">
         <input
           type={inputType}
@@ -62,7 +53,7 @@ function Field({
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           spellCheck={false}
-          className={`w-full rounded-xl border border-white/[0.07] bg-[#0e1726] px-3 py-2.5 text-[13px] text-slate-100 placeholder:text-slate-600 transition focus:border-teal-400/40 focus:ring-2 focus:ring-teal-400/10 focus:outline-none ${
+          className={`w-full rounded-[4px] border border-[#d9d9d9] bg-white px-2.5 py-1.5 text-[13px] text-[#191919] placeholder:text-[#b5b5b5] focus:border-[#07c160] focus:outline-none ${
             secret ? "pr-12" : ""
           }`}
         />
@@ -70,7 +61,7 @@ function Field({
           <button
             type="button"
             onClick={() => setShow((s) => !s)}
-            className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md px-2 py-1 text-[11px] text-slate-400 hover:bg-white/5 hover:text-slate-200"
+            className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] text-[#888] hover:bg-black/5"
           >
             {show ? "隐藏" : "显示"}
           </button>
@@ -82,22 +73,17 @@ function Field({
 
 function Section({
   title,
-  badge,
   desc,
   children,
 }: {
   title: string;
-  badge?: React.ReactNode;
   desc?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-white/[0.06] bg-[#141f31]/80 p-4 shadow-sm">
-      <div className="mb-3 flex items-center text-[13.5px] font-semibold text-slate-100">
-        {title}
-        {badge}
-      </div>
-      {desc && <p className="mb-3 -mt-1 text-xs leading-relaxed text-slate-400">{desc}</p>}
+    <section className="rounded-[6px] border border-[#e8e8e8] bg-white p-4">
+      <div className="mb-3 text-[13px] font-medium text-[#191919]">{title}</div>
+      {desc && <p className="mb-3 -mt-1.5 text-xs leading-relaxed text-[#888]">{desc}</p>}
       <div className="space-y-3">{children}</div>
     </section>
   );
@@ -115,24 +101,19 @@ function TestButton({
   onClick: () => void;
 }) {
   return (
-    <div className="pt-0.5">
+    <div>
       <button
         type="button"
         disabled={state.loading}
         onClick={onClick}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-teal-400/20 bg-teal-400/[0.06] px-3 py-2 text-xs font-medium text-teal-200 transition hover:bg-teal-400/15 disabled:opacity-50"
+        className="rounded-[4px] border border-[#d9d9d9] bg-[#f7f7f7] px-3 py-1.5 text-xs text-[#333] transition hover:bg-[#efefef] disabled:opacity-50"
       >
-        {state.loading && (
-          <span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-300/30 border-t-teal-300" />
-        )}
-        {state.loading ? "正在连接…" : label}
+        {state.loading ? "测试中…" : label}
       </button>
       {state.text && (
         <div
-          className={`mt-2 rounded-lg px-2.5 py-1.5 text-xs leading-relaxed break-words ${
-            state.ok
-              ? "bg-emerald-500/10 text-emerald-300"
-              : "bg-rose-500/10 text-rose-200"
+          className={`mt-2 text-xs leading-relaxed break-words ${
+            state.ok ? "text-[#07c160]" : "text-[#e64340]"
           }`}
         >
           {state.text}
@@ -189,8 +170,8 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
     setSaveMsg(null);
     try {
       await saveConfig(toInput());
-      setSaveMsg({ ok: true, text: "保存成功，马上回到大肥鱼身边～" });
-      window.setTimeout(() => onBack(), 650);
+      setSaveMsg({ ok: true, text: "已保存" });
+      window.setTimeout(() => onBack(), 500);
     } catch (e) {
       setSaveMsg({ ok: false, text: String(e) });
     } finally {
@@ -199,47 +180,45 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="app-bg flex h-full flex-col text-slate-100">
-      <header className="glass flex items-center gap-3 border-b border-white/[0.06] px-3.5 py-3">
+    <div className="flex h-full flex-col bg-[#f5f5f5] text-[#191919]">
+      <header className="flex shrink-0 items-center gap-2 border-b border-[#e5e5e5] bg-[#f7f7f7] px-3 py-2.5">
         <button
           onClick={onBack}
           aria-label="返回"
-          className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-300 transition hover:bg-white/10 hover:text-white"
+          className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[#333] hover:bg-black/[0.06]"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M15 18l-6-6 6-6" />
           </svg>
         </button>
-        <span className="text-[15px] font-semibold">设置</span>
-        <span className="ml-auto text-[11px] text-slate-500">OpenAI 兼容接口</span>
+        <span className="text-[15px] font-medium">设置</span>
       </header>
 
-      <main className="slim-scroll flex-1 space-y-3.5 overflow-y-auto px-3.5 py-4">
+      <main className="slim-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
         {loading ? (
-          <div className="py-20 text-center text-xs text-slate-500">正在读取配置…</div>
+          <div className="py-16 text-center text-xs text-[#999]">正在加载…</div>
         ) : (
           <>
-            <Section
-              title="聊天模型"
-              badge={<Badge text="必填" tone="req" />}
-              desc="大肥鱼的大脑，接口需兼容 OpenAI /chat/completions。"
-            >
+            <Section title="聊天模型" desc="OpenAI 兼容接口（/chat/completions）">
               <Field
                 label="Base URL"
+                required
                 value={form.chat_base_url}
                 onChange={(v) => set("chat_base_url", v)}
                 placeholder="https://api.openai.com/v1"
               />
               <Field
                 label="API Key"
+                required
                 secret
                 value={form.chat_api_key}
                 onChange={(v) => set("chat_api_key", v)}
                 placeholder="sk-..."
               />
-              <div className="grid grid-cols-[1fr_88px] gap-2.5">
+              <div className="grid grid-cols-[1fr_84px] gap-2.5">
                 <Field
                   label="模型名"
+                  required
                   value={form.chat_model}
                   onChange={(v) => set("chat_model", v)}
                   placeholder="gpt-4o-mini / deepseek-chat"
@@ -253,24 +232,25 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
               </div>
               <TestButton
                 state={chatTest}
-                label="测试聊天连接"
+                label="测试连接"
                 onClick={() => void runTest("chat")}
               />
             </Section>
 
             <Section
               title="记忆 Embedding"
-              badge={<Badge text="必填" tone="req" />}
-              desc="把对话向量化以实现语义记忆，不配置鱼会拒绝开口哦。"
+              desc="用于语义记忆检索，接口需支持 /embeddings。"
             >
               <Field
                 label="Base URL"
+                required
                 value={form.embed_base_url}
                 onChange={(v) => set("embed_base_url", v)}
                 placeholder="https://api.siliconflow.cn/v1"
               />
               <Field
                 label="API Key"
+                required
                 secret
                 value={form.embed_api_key}
                 onChange={(v) => set("embed_api_key", v)}
@@ -278,47 +258,42 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
               />
               <Field
                 label="模型名"
+                required
                 value={form.embed_model}
                 onChange={(v) => set("embed_model", v)}
                 placeholder="BAAI/bge-m3"
               />
               <TestButton
                 state={embedTest}
-                label="测试记忆连接"
+                label="测试连接"
                 onClick={() => void runTest("embed")}
               />
             </Section>
 
-            <Section
-              title="主动行为"
-              desc="决定它什么时候主动找你说话，以及怎么不打扰你。"
-            >
+            <Section title="主动消息">
               <div className="grid grid-cols-2 gap-2.5">
                 <Field
-                  label="夜间静默开始"
+                  label="夜间免打扰开始"
                   value={form.night_start}
                   onChange={(v) => set("night_start", v)}
                   placeholder="00:00"
                 />
                 <Field
-                  label="夜间静默结束"
+                  label="夜间免打扰结束"
                   value={form.night_end}
                   onChange={(v) => set("night_end", v)}
                   placeholder="08:00"
                 />
               </div>
               <Field
-                label="主动消息最小间隔（分钟）"
+                label="最小间隔（分钟）"
                 type="number"
                 value={form.min_interval}
                 onChange={(v) => set("min_interval", v)}
                 placeholder="90"
               />
-              <div className="flex items-center justify-between rounded-xl border border-white/[0.05] bg-[#0e1726] px-3 py-2.5">
-                <div>
-                  <div className="text-xs text-slate-200">重要消息弹系统通知</div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">任务汇报等重要事会发 Windows toast</div>
-                </div>
+              <div className="flex items-center justify-between py-1">
+                <span className="text-[13px] text-[#333]">重要消息桌面通知</span>
                 <button
                   type="button"
                   role="switch"
@@ -326,44 +301,39 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
                   onClick={() =>
                     set("toast_enabled", form.toast_enabled === "1" ? "0" : "1")
                   }
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-                    form.toast_enabled === "1" ? "bg-teal-500" : "bg-slate-600/60"
+                  className={`relative h-5.5 w-10 rounded-full transition ${
+                    form.toast_enabled === "1" ? "bg-[#07c160]" : "bg-[#cccccc]"
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                      form.toast_enabled === "1" ? "translate-x-5" : "translate-x-0"
+                    className={`absolute top-0.5 left-0.5 h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
+                      form.toast_enabled === "1" ? "translate-x-[18px]" : "translate-x-0"
                     }`}
                   />
                 </button>
               </div>
             </Section>
 
-            <section className="rounded-2xl border border-white/[0.06] bg-[#141f31]/80">
+            <section className="rounded-[6px] border border-[#e8e8e8] bg-white">
               <button
                 type="button"
                 onClick={() => setShowReflect((s) => !s)}
-                className="flex w-full items-center justify-between px-4 py-3 text-[13px] font-medium text-slate-200"
+                className="flex w-full items-center justify-between px-4 py-3 text-[13px] text-[#333]"
               >
-                <span>
-                  自省模型
-                  <Badge text="可选 · 省钱" tone="opt" />
-                </span>
-                <span className="text-slate-500">{showReflect ? "收起 ▲" : "展开 ▼"}</span>
+                <span>自省模型（可选）</span>
+                <span className="text-xs text-[#999]">{showReflect ? "收起" : "展开"}</span>
               </button>
               {showReflect && (
-                <div className="space-y-3 border-t border-white/[0.05] px-4 pt-3 pb-4">
-                  <p className="text-xs leading-relaxed text-slate-400">
-                    高频判断"要不要主动说话"用的便宜小模型。不填则沿用聊天模型。
-                  </p>
+                <div className="space-y-3 border-t border-[#eee] px-4 pt-3 pb-4">
+                  <p className="text-xs text-[#888]">用于后台判断，不填则沿用聊天模型。</p>
                   <Field
-                    label="Base URL（留空沿用聊天）"
+                    label="Base URL"
                     value={form.reflect_base_url}
                     onChange={(v) => set("reflect_base_url", v)}
                     placeholder="留空则使用聊天 Base URL"
                   />
                   <Field
-                    label="API Key（留空沿用聊天）"
+                    label="API Key"
                     secret
                     value={form.reflect_api_key}
                     onChange={(v) => set("reflect_api_key", v)}
@@ -373,7 +343,7 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
                     label="模型名"
                     value={form.reflect_model}
                     onChange={(v) => set("reflect_model", v)}
-                    placeholder="Qwen/Qwen2.5-7B-Instruct"
+                    placeholder="如 Qwen/Qwen2.5-7B-Instruct"
                   />
                 </div>
               )}
@@ -382,13 +352,11 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
         )}
       </main>
 
-      <footer className="glass space-y-2.5 border-t border-white/[0.06] p-3.5">
+      <footer className="border-t border-[#e5e5e5] bg-[#fafafa] px-4 py-3">
         {saveMsg && (
           <div
-            className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
-              saveMsg.ok
-                ? "bg-emerald-500/10 text-emerald-300"
-                : "bg-rose-500/10 text-rose-200"
+            className={`mb-2 text-xs ${
+              saveMsg.ok ? "text-[#07c160]" : "text-[#e64340]"
             }`}
           >
             {saveMsg.text}
@@ -397,9 +365,9 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
         <button
           onClick={() => void handleSave()}
           disabled={saving || loading}
-          className="w-full rounded-xl bg-gradient-to-r from-teal-400 to-sky-500 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-500/20 transition hover:brightness-110 disabled:opacity-40"
+          className="w-full rounded-[4px] bg-[#07c160] py-2 text-[13px] font-medium text-white transition hover:bg-[#06ad56] disabled:opacity-50"
         >
-          {saving ? "保存中…" : "保存设置"}
+          {saving ? "保存中…" : "保存"}
         </button>
       </footer>
     </div>

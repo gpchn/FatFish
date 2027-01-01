@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import FishAvatar from "./FishAvatar";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
 
@@ -16,59 +15,84 @@ interface Props {
   onOpenSettings: () => void;
 }
 
+function PeerAvatar() {
+  return (
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[#d6dee8] text-xs font-semibold text-[#5b6b7c] select-none">
+      AI
+    </div>
+  );
+}
+
+function SelfAvatar() {
+  return (
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[#c4ccd6] text-[#ffffff] select-none">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 20c0-4 4-6.5 8-6.5s8 2.5 8 6.5v1H4v-1z" />
+      </svg>
+    </div>
+  );
+}
+
 function GearIcon() {
   return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
     </svg>
   );
 }
 
-function SendIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 19V5" />
-      <path d="m5 12 7-7 7 7" />
-    </svg>
-  );
-}
+function Bubble({ role, content }: { role: DisplayRole; content: string }) {
+  if (role === "tool" || role === "error") {
+    return (
+      <div className="msg-in flex justify-center py-1.5 px-6">
+        <span
+          className={`max-w-full rounded px-2 py-0.5 text-center text-[11px] leading-relaxed break-words ${
+            role === "tool"
+              ? "bg-black/[0.06] text-[#8c8c8c]"
+              : "bg-[#fde8e8] text-[#c0392b]"
+          }`}
+        >
+          {content}
+        </span>
+      </div>
+    );
+  }
 
-function Bubble({ role, content, lastInGroup }: { role: DisplayRole; content: string; lastInGroup: boolean }) {
   if (role === "user") {
     return (
-      <div className="msg-in flex justify-end pl-10">
-        <div className="rounded-[18px] rounded-br-md bg-gradient-to-br from-teal-400 to-sky-500 px-3.5 py-2 text-[13.5px] leading-relaxed text-slate-950 shadow-lg shadow-teal-500/10 whitespace-pre-wrap break-words">
+      <div className="msg-in flex justify-end items-start gap-2.5 px-4">
+        <div className="relative max-w-[72%] rounded-[4px] bg-[#95ec69] px-3 py-2 text-[14px] leading-[1.5] text-[#111] shadow-[0_1px_1px_rgba(0,0,0,0.04)] whitespace-pre-wrap break-words">
           {content}
+          <span
+            className="absolute top-2.5 -right-[5px] h-0 w-0"
+            style={{
+              borderTop: "5px solid transparent",
+              borderBottom: "5px solid transparent",
+              borderLeft: "6px solid #95ec69",
+            }}
+          />
         </div>
+        <SelfAvatar />
       </div>
     );
   }
-  if (role === "assistant") {
-    return (
-      <div className="msg-in flex justify-start items-end gap-2.5 pr-8">
-        <div className="w-7 shrink-0">
-          {lastInGroup && (
-            <FishAvatar size={28} className="drop-shadow-sm" />
-          )}
-        </div>
-        <div className="rounded-[18px] rounded-bl-md border border-white/[0.06] bg-[#19273d]/95 px-3.5 py-2 text-[13.5px] leading-relaxed text-slate-100 shadow-sm whitespace-pre-wrap break-words">
-          {content}
-        </div>
-      </div>
-    );
-  }
+
   return (
-    <div className="msg-in flex justify-center py-1 px-4">
-      <div
-        className={`flex max-w-full items-start gap-1.5 rounded-full px-3 py-1 text-[11.5px] leading-relaxed break-all ${
-          role === "tool"
-            ? "border border-emerald-400/15 bg-emerald-500/[0.08] text-emerald-300"
-            : "border border-rose-400/20 bg-rose-500/10 text-rose-200"
-        }`}
-      >
-        <span className="shrink-0">{role === "tool" ? "⚙" : "⚠"}</span>
-        <span className="whitespace-pre-wrap">{content}</span>
+    <div className="msg-in flex justify-start items-start gap-2.5 px-4">
+      <PeerAvatar />
+      <div className="relative max-w-[72%] rounded-[4px] border border-[#e5e5e5] bg-white px-3 py-2 text-[14px] leading-[1.5] text-[#191919] whitespace-pre-wrap break-words">
+        {content}
+        <span
+          className="absolute top-2.5 -left-[6px] h-0 w-0"
+          style={{
+            borderTop: "5px solid transparent",
+            borderBottom: "5px solid transparent",
+            borderLeft: "5px solid transparent",
+            borderRight: "6px solid #e5e5e5",
+          }}
+        />
       </div>
     </div>
   );
@@ -78,25 +102,23 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
-  const [stickToBottom, setStickToBottom] = useState(true);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && stickToBottom) el.scrollTop = el.scrollHeight;
-  }, [messages, typing, stickToBottom]);
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, typing]);
 
   useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
     ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`;
+    ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 22), 110)}px`;
   }, [input]);
 
-  function handleSend(text?: string) {
-    const t = (text ?? input).trim();
+  function handleSend() {
+    const t = input.trim();
     if (!t || busy) return;
     setInput("");
-    setStickToBottom(true);
     onSend(t);
   }
 
@@ -107,134 +129,74 @@ export default function ChatView({ messages, busy, typing, onSend, onOpenSetting
     }
   }
 
-  function onScroll() {
-    const el = scrollRef.current;
-    if (!el) return;
-    setStickToBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
-  }
-
   return (
-    <div className="app-bg flex h-full flex-col text-slate-100">
+    <div className="flex h-full flex-col bg-[#f5f5f5] text-[#191919]">
       {/* Top bar */}
-      <header className="glass flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <FishAvatar size={38} className="shadow-lg shadow-teal-500/20" />
-            <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#0f1928] bg-emerald-400" />
-          </div>
-          <div>
-            <div className="text-[15px] font-semibold tracking-wide text-slate-50">
-              大肥鱼
-            </div>
-            <div className="text-[11.5px] text-slate-400">
-              {busy || typing ? (
-                <span className="text-teal-300">正在输入…</span>
-              ) : (
-                "傲娇且在线"
-              )}
-            </div>
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-[#e5e5e5] bg-[#f7f7f7] px-4 py-2.5">
+        <div className="min-w-0">
+          <div className="text-[15px] font-medium text-[#191919]">
+            {busy || typing ? "对方正在输入…" : "助手"}
           </div>
         </div>
         <button
           onClick={onOpenSettings}
           title="设置"
           aria-label="设置"
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.06] bg-white/[0.04] text-slate-300 transition hover:bg-white/10 hover:text-white"
+          className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[#555] transition hover:bg-black/[0.06]"
         >
           <GearIcon />
         </button>
       </header>
 
-      {/* Messages */}
-      <div className="relative flex-1 overflow-hidden">
-        <main
-          ref={scrollRef}
-          onScroll={onScroll}
-          className="slim-scroll h-full space-y-1.5 overflow-y-auto px-4 py-4"
-        >
-          {messages.length === 0 && (
-            <div className="mt-16 flex flex-col items-center px-6 text-center">
-              <FishAvatar size={64} className="mb-4 shadow-xl shadow-teal-500/15" />
-              <div className="text-[15px] font-semibold text-slate-200">
-                哼，终于知道来找本鱼了？
-              </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                记得先在右上角设置里填好聊天模型和记忆 Embedding 哦
-              </p>
-              <button
-                onClick={() => handleSend("在吗，大肥鱼？")}
-                disabled={busy}
-                className="mt-5 rounded-full border border-teal-400/25 bg-teal-400/[0.07] px-4 py-1.5 text-xs text-teal-200 transition hover:bg-teal-400/15 disabled:opacity-40"
-              >
-                跟它打个招呼 →
-              </button>
-            </div>
-          )}
-
-          {messages.map((m, i) => {
-            const next = messages[i + 1];
-            const lastInGroup =
-              m.role !== "assistant" || !next || next.role !== "assistant";
-            return (
-              <Bubble
-                key={`${i}-${m.role}`}
-                role={m.role}
-                content={m.content}
-                lastInGroup={lastInGroup}
-              />
-            );
-          })}
-
-          {typing && (
-            <div className="msg-in flex items-end gap-2.5 pr-8">
-              <FishAvatar size={28} />
-              <div className="flex items-center gap-1.5 rounded-[18px] rounded-bl-md border border-white/[0.06] bg-[#19273d] px-4 py-3">
-                <span className="typing-dot h-1.5 w-1.5 rounded-full bg-teal-300" />
-                <span className="typing-dot h-1.5 w-1.5 rounded-full bg-teal-300" />
-                <span className="typing-dot h-1.5 w-1.5 rounded-full bg-teal-300" />
-              </div>
-            </div>
-          )}
-        </main>
-
-        {!stickToBottom && (
-          <button
-            onClick={() => {
-              setStickToBottom(true);
-              const el = scrollRef.current;
-              if (el) el.scrollTop = el.scrollHeight;
-            }}
-            className="glass absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-teal-400/30 px-3 py-1 text-xs text-teal-200 shadow-lg"
-          >
-            ↓ 回到最新
-          </button>
+      {/* Message list */}
+      <main
+        ref={scrollRef}
+        className="slim-scroll flex-1 space-y-3 overflow-y-auto py-4"
+      >
+        {messages.length === 0 && (
+          <div className="mt-20 text-center text-xs text-[#999]">
+            暂无消息，在下方输入开始对话
+          </div>
         )}
-      </div>
 
-      {/* Composer */}
-      <footer className="glass border-t border-white/[0.06] px-3.5 pt-3 pb-2.5">
-        <div className="flex items-end gap-2 rounded-2xl border border-white/[0.08] bg-[#121d30]/90 p-2 focus-within:border-teal-400/40 focus-within:ring-2 focus-within:ring-teal-400/10 transition">
-          <textarea
-            ref={taRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="跟大肥鱼说点什么…"
-            rows={1}
-            className="slim-scroll max-h-[120px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[13.5px] leading-relaxed text-slate-100 placeholder:text-slate-500 focus:outline-none"
-          />
+        {messages.map((m, i) => (
+          <Bubble key={`${i}-${m.role}`} role={m.role} content={m.content} />
+        ))}
+
+        {typing && (
+          <div className="msg-in flex items-start gap-2.5 px-4">
+            <PeerAvatar />
+            <div className="flex items-center gap-1 rounded-[4px] border border-[#e5e5e5] bg-white px-3.5 py-3">
+              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#9a9a9a]" />
+              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#9a9a9a]" />
+              <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#9a9a9a]" />
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Bottom composer (classic IM layout) */}
+      <footer className="flex shrink-0 flex-col border-t border-[#e5e5e5] bg-[#fafafa]">
+        <textarea
+          ref={taRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={onKeyDown}
+          rows={2}
+          className="slim-scroll mx-3 mt-2.5 resize-none bg-transparent text-[14px] leading-[1.5] text-[#191919] placeholder:text-[#b0b0b0] focus:outline-none"
+          placeholder=""
+        />
+        <div className="flex items-center justify-end gap-3 px-3 pt-1 pb-2.5">
+          <span className="text-[11px] text-[#999]">
+            Enter 发送 / Shift+Enter 换行
+          </span>
           <button
-            onClick={() => handleSend()}
+            onClick={handleSend}
             disabled={busy || !input.trim()}
-            title="发送"
-            aria-label="发送"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-sky-500 text-slate-950 shadow-md shadow-teal-500/20 transition hover:brightness-110 disabled:opacity-30 disabled:shadow-none"
+            className="rounded-[4px] bg-[#07c160] px-4 py-1 text-[13px] text-white transition hover:bg-[#06ad56] disabled:bg-[#e5e5e5] disabled:text-[#b2b2b2]"
           >
-            <SendIcon />
+            发送
           </button>
-        </div>
-        <div className="mt-1.5 text-center text-[10.5px] text-slate-500">
-          Enter 发送 · Shift+Enter 换行 · 关窗后鱼仍在托盘里陪你
         </div>
       </footer>
     </div>
