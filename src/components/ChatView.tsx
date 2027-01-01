@@ -54,7 +54,7 @@ function RailButton({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`flex h-10 w-10 items-center justify-center rounded-md transition hover:opacity-80 ${
+      className={`flex h-9 w-9 items-center justify-center rounded-md transition hover:opacity-75 ${
         active ? "text-[#07c160]" : "text-[var(--wx-icon)]"
       }`}
     >
@@ -326,30 +326,51 @@ export default function ChatView({
       <div className="flex min-h-0 flex-1">
       {/* 1. Far-left rail */}
       <aside
-        className="flex w-[54px] shrink-0 flex-col items-center justify-between py-3.5 select-none"
+        className="flex w-[56px] shrink-0 flex-col items-center justify-between py-4 select-none"
         style={{ background: "var(--wx-rail)" }}
       >
-        <div className="flex flex-col items-center gap-2.5">
+        <div className="flex flex-col items-center">
           <img
             src={avatarUrl}
             alt="头像"
-            className="h-9 w-9 rounded-[5px] object-cover"
+            className="mb-4 h-10 w-10 rounded-[5px] bg-white object-cover shadow-sm"
           />
-          <div className="mt-2 flex flex-col items-center gap-2">
+          <div className="flex flex-col items-center gap-3">
+            {/* 1. Single solid green WeChat bubble */}
             <RailButton active label="聊天">
-              {/* Solid green WeChat bubble icon */}
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M10.5 4C6.36 4 3 6.79 3 10.2c0 1.94 1.03 3.68 2.63 4.83L4.8 17.5l2.85-1.4c.9.23 1.86.35 2.85.35 4.14 0 7.5-2.79 7.5-6.25S14.64 4 10.5 4z" />
-                <path d="M14.5 8.5c3.59 0 6.5 2.35 6.5 5.25 0 1.62-.86 3.08-2.2 4.04l.7 2.06-2.38-1.17c-.8.2-1.66.31-2.55.31-3.3 0-6-2.12-6-4.85" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M11.5 3.5c-4.97 0-9 3.25-9 7.25 0 2.2 1.16 4.16 2.98 5.47L3.8 19.5l3.62-1.62c1.28.42 2.65.64 4.08.64 4.97 0 9-3.26 9-7.27s-4.03-7.75-9-7.75z" />
               </svg>
             </RailButton>
+
+            {/* 2. Single person outline + two horizontal lines */}
             <RailButton label="通讯录">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={S} strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="10" cy="8" r="3.5" />
-                <path d="M3.5 19c.5-3.5 3-5 6.5-5s6 1.5 6.5 5" />
-                <circle cx="17.5" cy="8" r="2.5" />
-                <path d="M17.5 13.5c2 0 3.3 1.2 3.5 3.5" />
+              <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9.5" cy="8" r="3.2" />
+                <path d="M3 19.5c.2-3.8 2.7-5.7 6.5-5.7s6.3 1.9 6.5 5.7" />
+                <line x1="18" y1="9.5" x2="22" y2="9.5" />
+                <line x1="18" y1="13" x2="22" y2="13" />
               </svg>
+            </RailButton>
+
+            {/* 3. Isometric cube outline */}
+            <RailButton label="收藏">
+              <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2.8 20.5 7.5v9L12 21.2 3.5 16.5v-9L12 2.8z" />
+                <polyline points="3.6 7.6 12 12.2 20.4 7.6" />
+                <line x1="12" y1="12.2" x2="12" y2="21.1" />
+              </svg>
+            </RailButton>
+
+            {/* 4. Compass circle with diagonal needle and tiny red badge dot */}
+            <RailButton label="发现">
+              <span className="relative inline-flex items-center justify-center">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="8.6" y1="15.4" x2="15.4" y2="8.6" />
+                </svg>
+                <span className="absolute -top-0.5 -right-0.5 h-[7px] w-[7px] rounded-full bg-[#fa5151]" />
+              </span>
             </RailButton>
           </div>
         </div>
