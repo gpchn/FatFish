@@ -21,6 +21,9 @@ pub struct AppConfig {
     pub night_end: String,
     pub min_interval: String,
     pub toast_enabled: String,
+    pub autonomy_enabled: String,
+    pub daily_token_budget: String,
+    pub interests: String,
 }
 
 impl AppConfig {
@@ -41,6 +44,9 @@ impl AppConfig {
             night_end: g("night_end"),
             min_interval: g("min_interval"),
             toast_enabled: g("toast_enabled"),
+            autonomy_enabled: g("autonomy_enabled"),
+            daily_token_budget: g("daily_token_budget"),
+            interests: g("interests"),
         };
         c.apply_defaults();
         c
@@ -62,6 +68,12 @@ impl AppConfig {
         if self.toast_enabled.trim().is_empty() {
             self.toast_enabled = "1".into();
         }
+        if self.autonomy_enabled.trim().is_empty() {
+            self.autonomy_enabled = "1".into();
+        }
+        if self.daily_token_budget.trim().is_empty() {
+            self.daily_token_budget = "200000".into();
+        }
     }
 
     pub fn save(&self, conn: &Connection) {
@@ -80,6 +92,9 @@ impl AppConfig {
             ("night_end", &self.night_end),
             ("min_interval", &self.min_interval),
             ("toast_enabled", &self.toast_enabled),
+            ("autonomy_enabled", &self.autonomy_enabled),
+            ("daily_token_budget", &self.daily_token_budget),
+            ("interests", &self.interests),
         ];
         for (k, v) in pairs {
             db::embed_setting(conn, k, v);
@@ -144,6 +159,22 @@ impl AppConfig {
 
     pub fn toasts_on(&self) -> bool {
         self.toast_enabled.trim() == "1"
+    }
+
+    pub fn autonomy_on(&self) -> bool {
+        self.autonomy_enabled.trim() != "0"
+    }
+
+    pub fn daily_budget(&self) -> i64 {
+        self.daily_token_budget.trim().parse::<i64>().unwrap_or(200_000).max(0)
+    }
+
+    pub fn interest_list(&self) -> Vec<String> {
+        self.interests
+            .split(|c: char| c == ',' || c == '、' || c == '\n' || c == '，')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
     }
 
     pub fn night_range(&self) -> (u32, u32) {

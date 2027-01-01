@@ -266,7 +266,7 @@ pub async fn run_turn(
     let mut bubble_index = 0usize;
     let mut last_text = String::new();
 
-    for _round in 0..3 {
+    for _round in 0..6 {
         let (text, action_seg, next_index) = stream_round(
             &app,
             &db,
@@ -292,7 +292,7 @@ pub async fn run_turn(
                         db::add_message(&conn, "tool", origin.as_str(), &label, ts);
                     }
                     messages.push(llm::ChatMsg::assistant(seg.clone()));
-                    let result = tools::execute(&action, &params, &state::data_dir()).await;
+                    let result = tools::execute(&action, &params, &state::data_dir(), &db).await;
                     match result {
                         Ok(r) => {
                             let short: String = r.chars().take(1500).collect();

@@ -22,3 +22,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = "0.4"
 rand = "0.8"
 futures-util = "0.3"
+
+[profile.dev]
+opt-level = 1
+debug = 0
