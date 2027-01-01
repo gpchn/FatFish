@@ -23,9 +23,10 @@ interface QueuedItem {
 const IS_SETTINGS_WINDOW =
   new URLSearchParams(window.location.search).get("window") === "settings";
 
-function naturalPauseMs(nextText: string): number {
-  const chars = Array.from(nextText).length;
-  return Math.min(3600, Math.max(700, 500 + chars * 110));
+/** Time it takes a person to type this bubble (shown as typing BEFORE bubble appears). */
+function typingDurationMs(text: string): number {
+  const chars = Array.from(text).length;
+  return Math.min(2800, Math.max(550, 260 + chars * 115));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -93,7 +94,6 @@ export default function App() {
   const queueRef = useRef<QueuedItem[]>([]);
   const doneRef = useRef(false);
   const runningTurnRef = useRef(false);
-  const emittedInTurnRef = useRef(0);
   const busyRef = useRef(false);
 
   const toggleTheme = useCallback(() => {
@@ -113,53 +113,41 @@ export default function App() {
           const item = queueRef.current[0];
           if (!item) {
             if (doneRef.current) {
-              // Turn fully delivered.
               setTyping(false);
               busyRef.current = false;
               setBusy(false);
-              emittedInTurnRef.current = 0;
               doneRef.current = false;
               break;
             }
-            // Queue empty but turn still in progress:
-            // Keep silent before the FIRST bubble (thinking); show typing AFTER first bubble.
-            if (emittedInTurnRef.current > 0) {
-              setTyping(true);
-              await sleep(180);
-              continue;
-            }
-            await sleep(120);
+            // Still thinking / no complete bubble ready yet: stay quiet.
+            setTyping(false);
+            await sleep(100);
             continue;
           }
 
-          // Non-bubble rows (tool summary / error) display immediately.
           if (item.role !== "assistant") {
             queueRef.current.shift();
             setTyping(false);
-            setMessages((ms) => [...ms, { role: item.role, content: item.content, ts: Date.now() }]);
+            setMessages((ms) => [
+              ...ms,
+              { role: item.role, content: item.content, ts: Date.now() },
+            ]);
             continue;
           }
 
-          if (emittedInTurnRef.current === 0) {
-            // First bubble appears as soon as ready.
-            queueRef.current.shift();
-            setTyping(false);
-            setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
-            emittedInTurnRef.current += 1;
-            continue;
-          }
-
-          // Subsequent bubbles: natural typing pause scaled by next bubble length.
-          const pause = naturalPauseMs(item.content);
+          // BEFORE showing every bubble (including the 1st): show typing for
+          // a duration matching this bubble's length, then send the bubble.
           setTyping(true);
-          await sleep(pause);
+          await sleep(typingDurationMs(item.content));
           setTyping(false);
-          // Pop the bubble we peeked at (guard: still same first element).
+
           if (queueRef.current[0] === item) {
             queueRef.current.shift();
           }
-          setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
-          emittedInTurnRef.current += 1;
+          setMessages((ms) => [
+            ...ms,
+            { role: "assistant", content: item.content, ts: Date.now() },
+          ]);
         }
       } finally {
         runningTurnRef.current = false;
@@ -239,7 +227,6 @@ export default function App() {
   const handleClearLocal = useCallback(() => {
     queueRef.current = [];
     doneRef.current = true;
-    emittedInTurnRef.current = 0;
     setMessages([]);
     setTyping(false);
     setBusy(false);
@@ -247,25 +234,27 @@ export default function App() {
     pump();
   }, [pump]);
 
-  const handleSend = useCallback(async (text: string) => {
-    const t = text.trim();
-    if (!t || busyRef.current) return;
-    queueRef.current = [];
-    doneRef.current = false;
-    emittedInTurnRef.current = 0;
-    busyRef.current = true;
-    setBusy(true);
-    setTyping(false);
-    setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
-    pump();
-    try {
-      await sendMessage(t);
-    } catch (e) {
-      queueRef.current.push({ role: "error", content: String(e) });
-      doneRef.current = true;
+  const handleSend = useCallback(
+    async (text: string) => {
+      const t = text.trim();
+      if (!t || busyRef.current) return;
+      queueRef.current = [];
+      doneRef.current = false;
+      busyRef.current = true;
+      setBusy(true);
+      setTyping(false);
+      setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
       pump();
-    }
-  }, [pump]);
+      try {
+        await sendMessage(t);
+      } catch (e) {
+        queueRef.current.push({ role: "error", content: String(e) });
+        doneRef.current = true;
+        pump();
+      }
+    },
+    [pump]
+  );
 
   if (IS_SETTINGS_WINDOW) {
     return <SettingsWindowRoot />;
