@@ -249,7 +249,7 @@ export default function ChatView({
     }
   }
 
-  const showSession = query.trim() === "" || "助手".includes(query.trim());
+  const showSession = query.trim() === "" || "大肥鱼".includes(query.trim());
 
   return (
     <div
@@ -454,7 +454,7 @@ export default function ChatView({
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-[14px] text-white">
-                    {typing ? "正在输入…" : "助手"}
+                    {typing ? "正在输入…" : "大肥鱼"}
                   </span>
                   {lastMsg?.ts && (
                     <span className="shrink-0 text-[11px] text-white/85">
@@ -480,7 +480,7 @@ export default function ChatView({
         >
           <div className="flex items-center gap-2 text-[15px] font-medium text-[var(--wx-subtext)]">
             <span className="text-[14px]">▫</span>
-            <span>{typing ? "对方正在输入…" : "助手"}</span>
+            <span>{typing ? "对方正在输入…" : "大肥鱼"}</span>
           </div>
           <div className="flex items-center gap-1">
             <button

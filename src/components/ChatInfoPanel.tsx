@@ -118,7 +118,7 @@ export default function ChatInfoPanel({
               className="h-12 w-12 rounded-[5px] bg-white object-cover"
             />
             <span className="mt-1.5 max-w-[52px] truncate text-[11px] text-[var(--wx-muted)]">
-              助手
+              大肥鱼
             </span>
           </div>
           <div className="flex w-12 flex-col items-center">
