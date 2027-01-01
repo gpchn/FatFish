@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import avatarUrl from "../assets/avatar.png";
+import userAvatarUrl from "../assets/user-avatar.png";
 import ChatInfoPanel from "./ChatInfoPanel";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
@@ -28,12 +29,12 @@ const S = 1.7;
 
 function SelfAvatar() {
   return (
-    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[5px] bg-[#d8dee6] text-[#8a95a3] select-none">
-      <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 20c0-4 4-6.5 8-6.5s8 2.5 8 6.5v1H4v-1z" />
-      </svg>
-    </div>
+    <img
+      src={userAvatarUrl}
+      alt="我的头像"
+      draggable={false}
+      className="h-10 w-10 shrink-0 rounded-[5px] bg-white object-cover select-none"
+    />
   );
 }
 
@@ -331,8 +332,8 @@ export default function ChatView({
       >
         <div className="flex flex-col items-center">
           <img
-            src={avatarUrl}
-            alt="头像"
+            src={userAvatarUrl}
+            alt="我的头像"
             className="mb-4 h-10 w-10 rounded-[5px] bg-white object-cover shadow-sm"
           />
           <div className="flex flex-col items-center gap-3">
