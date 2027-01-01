@@ -9,6 +9,7 @@ export interface BubbleEvent {
   bubble_index: number;
   origin: string;
   has_more: boolean;
+  turn_id: number;
 }
 
 export interface TypingEvent {
@@ -35,8 +36,11 @@ export const listenAction = (cb: (e: ActionEvent) => void): Promise<UnlistenFn> 
 export const listenError = (cb: (e: ErrorEvent) => void): Promise<UnlistenFn> =>
   listen<ErrorEvent>("chat:error", (ev) => cb(ev.payload));
 
-export const listenDone = (cb: () => void): Promise<UnlistenFn> =>
-  listen("chat:done", () => cb());
+export const listenDone = (cb: (turnId: number) => void): Promise<UnlistenFn> =>
+  listen<{ turn_id: number }>("chat:done", (ev) => cb(ev.payload.turn_id));
+
+export const listenTurnStart = (cb: (turnId: number) => void): Promise<UnlistenFn> =>
+  listen<{ turn_id: number }>("chat:turn_start", (ev) => cb(ev.payload.turn_id));
 
 export const sendMessage = (text: string): Promise<void> =>
   invoke("send_message", { text });

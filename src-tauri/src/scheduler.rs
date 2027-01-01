@@ -95,6 +95,8 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
                     settings::AppConfig::load(&conn).toasts_on()
                 };
                 let mut i = 0usize;
+                let tid = events::alloc_turn_id();
+                events::emit_turn_start(&app, tid);
                 for r in &due {
                     tools::mark_reminder_done(&data, r.id);
                     let msg = format!("到点提醒：{}", r.text);
@@ -102,14 +104,14 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
                         let conn = db.lock().unwrap();
                         db::add_message(&conn, "assistant", "proactive", &msg, now_ms());
                     }
-                    events::emit_bubble(&app, &msg, i, "proactive", true);
+                    events::emit_bubble(&app, &msg, i, "proactive", true, tid);
                     crate::logs::write("info", "提醒", format!("交付到点提醒：{}", r.text), String::new());
                     i += 1;
                     if toasts_on {
                         let _ = app.notification().builder().title("提醒").body(&r.text).show();
                     }
                 }
-                events::emit_done(&app);
+                events::emit_done(&app, tid);
                 continue;
             }
         }
@@ -298,12 +300,14 @@ async fn run_life_activity(
                 bubbles.push(t);
             }
         }
+        let tid = events::alloc_turn_id();
+        events::emit_turn_start(app, tid);
         for (i, b) in bubbles.iter().enumerate() {
             {
                 let conn = db.lock().unwrap();
                 db::add_message(&conn, "assistant", "proactive", b, now_ms());
             }
-            events::emit_bubble(app, b, i, "proactive", true);
+            events::emit_bubble(app, b, i, "proactive", true, tid);
         }
         {
             let conn = db.lock().unwrap();
@@ -313,7 +317,7 @@ async fn run_life_activity(
             let body: String = bubbles.join(" ").chars().take(140).collect();
             let _ = app.notification().builder().title("大肥鱼").body(&body).show();
         }
-        events::emit_done(app);
+        events::emit_done(app, tid);
     }
 }
 
@@ -377,8 +381,10 @@ pub async fn autonomous_turn(
                 db::set_meta(&conn, "last_proactive", &now_ms().to_string());
                 db::set_meta(&conn, "last_focus_greet", &now_ms().to_string());
             }
-            events::emit_bubble(app, &clean, 0, "focused", false);
-            events::emit_done(app);
+            let tid = events::alloc_turn_id();
+            events::emit_turn_start(app, tid);
+            events::emit_bubble(app, &clean, 0, "focused", false, tid);
+            events::emit_done(app, tid);
         }
     }
 }

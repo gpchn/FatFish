@@ -8,6 +8,7 @@ import {
   listenAction,
   listenError,
   listenDone,
+  listenTurnStart,
   sendMessage,
   listMessages,
   notifyWindowFocused,
@@ -96,8 +97,10 @@ export default function App() {
   const runningTurnRef = useRef(false);
   const busyRef = useRef(false);
   const inFlightRef = useRef<{ item: QueuedItem; startMs: number; durMs: number } | null>(null);
-  // True when old turn's backend chat:done has not arrived yet and should be swallowed.
-  const skipNextDoneRef = useRef(false);
+
+  // turn_id based correlation: bubbles/done older than minLiveTurnId are ignored.
+  const curTurnIdRef = useRef(0);
+  const minLiveTurnIdRef = useRef(0);
 
   const toggleTheme = useCallback(() => {
     setThemeLocal((t) => {
@@ -115,7 +118,7 @@ export default function App() {
         while (true) {
           const item = queueRef.current[0];
           if (!item) {
-            if (doneRef.current && !skipNextDoneRef.current) {
+            if (doneRef.current) {
               setTyping(false);
               busyRef.current = false;
               setBusy(false);
@@ -184,28 +187,25 @@ export default function App() {
       }
 
       const regs = await Promise.all([
+        listenTurnStart((id) => {
+          if (!cancelled) curTurnIdRef.current = Math.max(curTurnIdRef.current, id);
+        }),
         listenBubble((e) => {
-          if (cancelled) return;
-          if (skipNextDoneRef.current) return; // discard remaining bubbles of superseded turn
+          if (cancelled || e.turn_id < minLiveTurnIdRef.current) return;
+          curTurnIdRef.current = Math.max(curTurnIdRef.current, e.turn_id);
           enqueue({ role: "assistant", content: e.text });
         }),
         listenAction((e) => {
-          if (cancelled) return;
-          if (skipNextDoneRef.current) return;
-          enqueue({ role: "tool", content: e.text });
+          if (!cancelled) enqueue({ role: "tool", content: e.text });
         }),
         listenError((e) => {
-          if (cancelled) return;
-          queueRef.current.push({ role: "error", content: e.message });
-          pump();
-        }),
-        listenDone(() => {
-          if (cancelled) return;
-          if (skipNextDoneRef.current) {
-            // Old turn's done: consume it and keep collecting state for the new user burst.
-            skipNextDoneRef.current = false;
-            return;
+          if (!cancelled) {
+            queueRef.current.push({ role: "error", content: e.message });
+            pump();
           }
+        }),
+        listenDone((turnId) => {
+          if (cancelled || turnId < minLiveTurnIdRef.current) return;
           doneRef.current = true;
           pump();
         }),
@@ -241,7 +241,7 @@ export default function App() {
   const handleClearLocal = useCallback(() => {
     queueRef.current = [];
     doneRef.current = true;
-    skipNextDoneRef.current = false;
+    minLiveTurnIdRef.current = curTurnIdRef.current + 1;
     setMessages([]);
     setTyping(false);
     setBusy(false);
@@ -254,42 +254,35 @@ export default function App() {
       const t = text.trim();
       if (!t) return;
 
-      if (busyRef.current) {
-        // Barge-in: decide by time-to-send whether in-flight bubble still goes out.
+      const wasBusy = busyRef.current;
+      // Any turn already started has turn_id <= curTurnId; its future bubbles/done are ignored.
+      minLiveTurnIdRef.current = curTurnIdRef.current + 1;
+
+      if (wasBusy) {
         const now = Date.now();
         const inf = inFlightRef.current;
         const remaining = inf ? inf.startMs + inf.durMs - now : 0;
-        if (!doneRef.current) {
-          // Old turn still generating -> its remaining bubbles and its done will be discarded.
-          skipNextDoneRef.current = true;
-        }
-        // Keep only in-flight bubble if it is about to go out (<0.8s remaining); drop others.
         queueRef.current = queueRef.current.filter(
           (q) => inf && q === inf.item && remaining < 800
         );
-        doneRef.current = false;
-        setTyping(false);
-        setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
-        pump();
       } else {
         queueRef.current = [];
-        doneRef.current = false;
-        skipNextDoneRef.current = false;
-        busyRef.current = true;
-        setBusy(true);
-        setTyping(false);
-        setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
-        pump();
       }
+      doneRef.current = false;
+      busyRef.current = true;
+      setBusy(true);
+      setTyping(false);
+      setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
+      pump();
 
       try {
         await sendMessage(t);
       } catch (e) {
-        queueRef.current.push({ role: "error", content: String(e) });
+        queueRef.current = [];
         doneRef.current = true;
+        setMessages((ms) => [...ms, { role: "error", content: String(e), ts: Date.now() }]);
         busyRef.current = false;
         setBusy(false);
-        pump();
       }
     },
     [pump]

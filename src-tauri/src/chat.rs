@@ -127,6 +127,7 @@ async fn stream_round(
     messages: Vec<llm::ChatMsg>,
     temperature: f32,
     bubble_index_start: usize,
+    turn_id: u64,
 ) -> (String, Option<String>, usize) {
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let (done_tx, done_rx) = oneshot::channel::<String>();
@@ -154,7 +155,7 @@ async fn stream_round(
             continue;
         }
         last_text = seg.clone();
-        events::emit_bubble(app, &seg, index, origin.as_str(), true);
+        events::emit_bubble(app, &seg, index, origin.as_str(), true, turn_id);
         events::emit_typing(app, true);
         index += 1;
         let ts = chrono::Utc::now().timestamp_millis();
@@ -177,7 +178,7 @@ async fn stream_round(
         let tail = full_raw.trim().to_string();
         if !tail.is_empty() {
             last_text = tail.clone();
-            events::emit_bubble(app, &tail, index, origin.as_str(), true);
+            events::emit_bubble(app, &tail, index, origin.as_str(), true, turn_id);
             index += 1;
             let ts = chrono::Utc::now().timestamp_millis();
             let conn = db.lock().unwrap();
@@ -197,8 +198,10 @@ pub async fn run_turn(
     origin: Origin,
     motivation: Option<String>,
 ) {
+    let turn_id = events::alloc_turn_id();
+    events::emit_turn_start(&app, turn_id);
     if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        events::emit_done(&app);
+        events::emit_done(&app, turn_id);
         return;
     }
     let _guard = BusyGuard(busy);
@@ -216,7 +219,7 @@ pub async fn run_turn(
             "记忆 embedding（必填）还没配置"
         };
         events::emit_error(&app, &format!("{missing}，请到右上角设置里填写。"));
-        events::emit_done(&app);
+        events::emit_done(&app, turn_id);
         return;
     }
 
@@ -269,6 +272,7 @@ pub async fn run_turn(
             messages.clone(),
             cfg.temperature_f(),
             bubble_index,
+            turn_id,
         )
         .await;
         bubble_index = next_index;
@@ -315,7 +319,7 @@ pub async fn run_turn(
     }
 
     events::emit_typing(&app, false);
-    events::emit_done(&app);
+    events::emit_done(&app, turn_id);
 
     // Background memory update (facts + embeddings).
     let user_for_memory = user_query.unwrap_or_default();

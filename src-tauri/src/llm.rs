@@ -204,7 +204,25 @@ async fn chat_complete_inner(
     if let Some(err) = v.get("error") {
         return Err(format!("API 错误：{err}"));
     }
-    Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string())
+    let msg = &v["choices"][0]["message"];
+    let content = match &msg["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(arr) => arr
+            .iter()
+            .filter_map(|x| x.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    };
+    if content.trim().is_empty() {
+        crate::logs::write(
+            "warn",
+            "模型",
+            format!("模型 {} 返回空文本 · finish_reason={}", endpoint.model, v["choices"][0]["finish_reason"].as_str().unwrap_or("?")),
+            format!("原始 message：{}", msg.to_string().chars().take(600).collect::<String>()),
+        );
+    }
+    Ok(content)
 }
 
 pub async fn embed(endpoint: &Endpoint, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {

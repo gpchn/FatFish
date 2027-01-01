@@ -121,14 +121,9 @@ async fn decide(
         return Decision::Reply("对方明确让你执行事务，先调工具办好再用短口语回应结果".into());
     }
 
-    // LLM judge (budget guard: skip LLM judge if daily budget exhausted, use heuristic).
+    // LLM judge disabled under rule-only budget guard: default to replying naturally.
     if cfg.daily_budget() <= 0 {
-        let d = if is_question_like(&joined_all) {
-            Decision::Reply("简单接话回应".into())
-        } else {
-            Decision::Silent("低信息量闲聊，可接可不接，选择安静".into())
-        };
-        return d;
+        return Decision::Reply("直接自然接话回应".into());
     }
 
     let context_recent = {
@@ -191,7 +186,7 @@ async fn decide(
     ];
     let r = tokio::time::timeout(
         Duration::from_secs(15),
-        llm::chat_complete(&judge_ep, &judge_msgs, 0.4, Some(120)),
+        llm::chat_complete(&judge_ep, &judge_msgs, 0.4, Some(600)),
     )
     .await;
     let parsed = match r {
@@ -217,20 +212,11 @@ async fn decide(
         }
         Some(d @ Decision::Silent(_)) => d,
         None => {
-            // Judge call failed or timed out -> safe heuristic.
-            let d = if is_question_like(&joined_all) {
-                Decision::Reply("判断超时，按提问正常回应".into())
-            } else {
-                Decision::Silent("判断超时且无明确提问，安静跳过".into())
-            };
-            crate::logs::write("warn", "判断", "判断器超时/异常 · 使用规则兜底", format!("结果 {:?}", match &d { Decision::Reply(_) => "reply", Decision::Silent(_) => "silent", _ => "other" }));
-            d
+            // Judge empty / failed / timed out -> ALWAYS reply normally rather than ghosting user.
+            crate::logs::write("warn", "判断", "判断器无有效输出 · 兜底正常回复", "模型超时或返回空文本，改为正常接话".to_string());
+            Decision::Reply("判断器暂不可用，按正常聊天节奏自然接话回应".into())
         }
     }
-}
-
-fn is_question_like(text: &str) -> bool {
-    text.contains('？') || text.contains('?') || ["为什么", "怎么", "啥", "哪", "吗", "帮我"].iter().any(|k| text.contains(k))
 }
 
 /// Drain any commands currently buffered in the channel into burst / typing state.
