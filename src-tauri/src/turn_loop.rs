@@ -184,17 +184,16 @@ async fn decide(
         context_recent,
     );
 
-    let judge_call = llm::chat_complete(
-        &cfg.reflect_endpoint(),
-        &[
-            llm::ChatMsg::system("你是只输出合法 JSON 的聊天节奏判断器。"),
-            llm::ChatMsg::user(&prompt),
-        ],
-        0.4,
-        Some(120),
-    );
-
-    let r = tokio::time::timeout(Duration::from_secs(15), judge_call).await;
+    let judge_ep = cfg.reflect_endpoint();
+    let judge_msgs = [
+        llm::ChatMsg::system("你是只输出合法 JSON 的聊天节奏判断器。"),
+        llm::ChatMsg::user(&prompt),
+    ];
+    let r = tokio::time::timeout(
+        Duration::from_secs(15),
+        llm::chat_complete(&judge_ep, &judge_msgs, 0.4, Some(120)),
+    )
+    .await;
     let parsed = match r {
         Ok(Ok(raw)) => parse_decision(&raw),
         _ => None,
