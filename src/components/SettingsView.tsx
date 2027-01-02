@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ConfigInput, ConfigView } from "../types";
-import { getConfig, saveConfig, testConnection } from "../lib/tauri";
+import { getConfig, listenConfigChanged, saveConfig, testConnection } from "../lib/tauri";
 import LogViewer from "./LogViewer";
 
 type FormState = Record<keyof ConfigView, string>;
@@ -25,7 +25,7 @@ const DEFAULT_FORM: FormState = {
   daily_token_budget: "200000",
   interests: "",
   msg_toast_enabled: "0",
-  quiet_seconds: "3",
+  quiet_seconds: "1",
   max_collect_seconds: "18",
 };
 
@@ -239,16 +239,29 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
   const [embedTest, setEmbedTest] = useState<TestState>({ loading: false });
 
   useEffect(() => {
-    (async () => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const load = async () => {
       try {
         const v: ConfigView = await getConfig();
-        setForm({ ...DEFAULT_FORM, ...v });
+        if (!cancelled) setForm({ ...DEFAULT_FORM, ...v });
       } catch {
         /* defaults */
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    })();
+    };
+    void load();
+    listenConfigChanged(() => void load())
+      .then((u) => {
+        if (cancelled) u();
+        else unlisten = u;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+    };
   }, []);
 
   function set<K extends keyof ConfigView>(k: K, v: string) {

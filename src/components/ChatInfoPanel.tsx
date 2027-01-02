@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import avatarUrl from "../assets/avatar.png";
-import { clearChatHistory, getConfig, saveConfig } from "../lib/tauri";
-import type { ConfigView } from "../types";
+import { clearChatHistory, getConfig, listenConfigChanged, saveConfig } from "../lib/tauri";
 
 interface Props {
   searchOpen: boolean;
@@ -44,21 +43,31 @@ export default function ChatInfoPanel({
   onCleared,
 }: Props) {
   const [muted, setMuted] = useState(false);
-  const [pinned, setPinned] = useState(() => localStorage.getItem("wx-pin-chat") === "1");
   const [confirmClear, setConfirmClear] = useState(false);
-  const [cfgCache, setCfgCache] = useState<ConfigView | null>(null);
   const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
-    (async () => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const load = async () => {
       try {
         const c = await getConfig();
-        setCfgCache(c);
-        setMuted(c.toast_enabled !== "1");
+        if (!cancelled) setMuted(c.msg_toast_enabled !== "1");
       } catch {
         /* ignore */
       }
-    })();
+    };
+    void load();
+    listenConfigChanged(() => void load())
+      .then((u) => {
+        if (cancelled) u();
+        else unlisten = u;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+    };
   }, []);
 
   useEffect(() => {
@@ -70,19 +79,12 @@ export default function ChatInfoPanel({
   async function toggleMuted(v: boolean) {
     setMuted(v);
     try {
-      const base: ConfigView =
-        cfgCache ?? (await getConfig());
-      const next: ConfigView = { ...base, toast_enabled: v ? "0" : "1" };
-      await saveConfig(next);
-      setCfgCache(next);
+      // Always read fresh config so saving one field never overwrites edits made in the settings window.
+      const base = await getConfig();
+      await saveConfig({ ...base, msg_toast_enabled: v ? "0" : "1" });
     } catch {
       setMuted(!v);
     }
-  }
-
-  function togglePin(v: boolean) {
-    setPinned(v);
-    localStorage.setItem("wx-pin-chat", v ? "1" : "0");
   }
 
   async function handleClear() {
@@ -172,10 +174,6 @@ export default function ChatInfoPanel({
         <div className="flex items-center justify-between py-2.5">
           <span className="text-[13px] text-[var(--wx-text)]">消息免打扰</span>
           <PanelSwitch on={muted} onChange={(v) => void toggleMuted(v)} />
-        </div>
-        <div className="flex items-center justify-between py-2.5">
-          <span className="text-[13px] text-[var(--wx-text)]">置顶聊天</span>
-          <PanelSwitch on={pinned} onChange={togglePin} />
         </div>
       </div>
 

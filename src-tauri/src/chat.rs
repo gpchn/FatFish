@@ -6,20 +6,7 @@ use rusqlite::Connection;
 use tauri::AppHandle;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{db, events, llm, memory, persona, settings, state, tools};
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Origin {
-    User,
-}
-
-impl Origin {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Origin::User => "user",
-        }
-    }
-}
+use crate::{db, events, llm, memory, persona, settings, state, tools, turn_loop};
 
 struct BusyGuard(Arc<AtomicBool>);
 impl Drop for BusyGuard {
@@ -117,23 +104,31 @@ mod tests {
     }
 }
 
+fn turn_ok(epoch: u64, token: u64) -> bool {
+    turn_loop::is_current(epoch) && turn_loop::is_reply_current(token)
+}
+
 /// One streaming round: emits bubbles as segments complete, returns the last
-/// segment if it was a tool-action JSON.
+/// segment if it was a tool-action JSON. The bool is true when the turn was
+/// invalidated (history cleared or a newer user message arrived) while streaming.
+#[allow(clippy::too_many_arguments)]
 async fn stream_round(
     app: &AppHandle,
     db: &Arc<Mutex<Connection>>,
-    origin: Origin,
     endpoint: &llm::Endpoint,
     messages: Vec<llm::ChatMsg>,
     temperature: f32,
     bubble_index_start: usize,
     turn_id: u64,
-) -> (String, Option<String>, usize) {
+    epoch: u64,
+    reply_token: u64,
+    allow_action: bool,
+) -> (String, Option<String>, usize, Vec<(i64, String)>, bool) {
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let (done_tx, done_rx) = oneshot::channel::<String>();
 
     let ep = endpoint.clone();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let mut seg = Segmenter::new();
         let full = llm::chat_stream(&ep, &messages, temperature, |d| seg.feed(d, &tx)).await;
         seg.finish(&tx);
@@ -148,29 +143,64 @@ async fn stream_round(
     let mut last_text = String::new();
     let mut pending_action: Option<String> = None;
     let mut index = bubble_index_start;
+    let mut bubbles: Vec<(i64, String)> = Vec::new();
 
-    while let Some(seg) = rx.recv().await {
-        if tools::parse_action(&seg).is_some() {
-            pending_action = Some(seg);
-            continue;
+    loop {
+        let seg = tokio::select! {
+            _ = turn_loop::wait_reply_cancel(reply_token) => {
+                task.abort();
+                return (String::new(), None, index, bubbles, true);
+            }
+            seg = rx.recv() => seg,
+        };
+        let Some(seg) = seg else { break };
+        if !turn_ok(epoch, reply_token) {
+            task.abort();
+            return (String::new(), None, index, bubbles, true);
+        }
+        if let Some((action, _)) = tools::parse_action(&seg) {
+            if allow_action || action == "send_sticker" {
+                pending_action = Some(seg);
+                continue;
+            }
         }
         last_text = seg.clone();
-        events::emit_bubble(app, &seg, index, origin.as_str(), true, turn_id);
         events::emit_typing(app, true);
-        index += 1;
         let ts = chrono::Utc::now().timestamp_millis();
-        {
+        let id = {
             let conn = db.lock().unwrap();
-            db::add_message(&conn, "assistant", origin.as_str(), &seg, ts);
+            if !turn_ok(epoch, reply_token) {
+                task.abort();
+                return (String::new(), None, index, bubbles, true);
+            }
+            db::add_message(&conn, "assistant", "user", &seg, ts)
+        };
+        bubbles.push((id, seg.clone()));
+        events::emit_bubble(app, &seg, index, "user", true, turn_id);
+        index += 1;
+        // Short pacing gap so bubbles feel human without adding noticeable lag.
+        tokio::select! {
+            _ = turn_loop::wait_reply_cancel(reply_token) => {
+                task.abort();
+                return (String::new(), None, index, bubbles, true);
+            }
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
         }
-        // Minimum pacing gap so bubbles feel human rather than dumped at once.
-        tokio::time::sleep(Duration::from_millis(650)).await;
     }
 
-    let full_raw = done_rx.await.unwrap_or_default();
+    let full_raw = tokio::select! {
+        _ = turn_loop::wait_reply_cancel(reply_token) => {
+            task.abort();
+            return (String::new(), None, index, bubbles, true);
+        }
+        r = done_rx => r.unwrap_or_default(),
+    };
+    if !turn_ok(epoch, reply_token) {
+        return (String::new(), None, index, bubbles, true);
+    }
     if let Some(err) = full_raw.strip_prefix("__ERROR__") {
         events::emit_error(app, err);
-        return (String::new(), None, index);
+        return (String::new(), None, index, bubbles, false);
     }
 
     // If the model ignored `~` and produced one long paragraph, emit it as a single bubble.
@@ -178,33 +208,55 @@ async fn stream_round(
         let tail = full_raw.trim().to_string();
         if !tail.is_empty() {
             last_text = tail.clone();
-            events::emit_bubble(app, &tail, index, origin.as_str(), true, turn_id);
-            index += 1;
             let ts = chrono::Utc::now().timestamp_millis();
-            let conn = db.lock().unwrap();
-            db::add_message(&conn, "assistant", origin.as_str(), &tail, ts);
+            let id = {
+                let conn = db.lock().unwrap();
+                if !turn_ok(epoch, reply_token) {
+                    return (String::new(), None, index, bubbles, true);
+                }
+                db::add_message(&conn, "assistant", "user", &tail, ts)
+            };
+            bubbles.push((id, tail.clone()));
+            events::emit_bubble(app, &tail, index, "user", true, turn_id);
+            index += 1;
         }
     }
 
-    (last_text, pending_action, index)
+    (last_text, pending_action, index, bubbles, false)
 }
 
-/// Main turn entry. Caller is responsible for inserting the user message first (if any).
+/// Main user-reply entry. Waits until any background model work releases `busy`.
 pub async fn run_turn(
     app: AppHandle,
     db: Arc<Mutex<Connection>>,
     busy: Arc<AtomicBool>,
     user_query: Option<String>,
-    origin: Origin,
+    user_msgs: Vec<(i64, String)>,
+    epoch: u64,
+    reply_token: u64,
     motivation: Option<String>,
 ) {
-    let turn_id = events::alloc_turn_id();
-    events::emit_turn_start(&app, turn_id);
-    if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        events::emit_done(&app, turn_id);
+    if !turn_ok(epoch, reply_token) {
         return;
     }
+    let mut logged_wait = false;
+    loop {
+        if !turn_ok(epoch, reply_token) {
+            return;
+        }
+        if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            break;
+        }
+        if !logged_wait {
+            logged_wait = true;
+            crate::logs::write("info", "判断", "它正在后台忙自己的事 · 等手头事做完再回你", String::new());
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
     let _guard = BusyGuard(busy);
+
+    let turn_id = events::alloc_turn_id();
+    events::emit_turn_start(&app, turn_id);
 
     let cfg = {
         let conn = db.lock().unwrap();
@@ -231,30 +283,51 @@ pub async fn run_turn(
     );
     events::emit_typing(&app, true);
 
-    // Embed the query before taking the DB lock (no await while holding MutexGuard).
+    // Embed the query before taking the DB lock; time out so a slow embedding API
+    // falls back to recency recall instead of delaying the reply.
     let query_vec = match user_query.as_deref() {
-        Some(q) if !q.trim().is_empty() => llm::embed(&cfg.embed_endpoint(), &[q.to_string()])
-            .await
-            .ok()
-            .and_then(|mut v| v.pop()),
+        // Only longer messages pay the embedding round-trip; daily short chat uses recency facts.
+        Some(q) if q.trim().chars().count() >= 12 => {
+            let embed_ep = cfg.embed_endpoint();
+            let embed_texts = [q.to_string()];
+            tokio::select! {
+                _ = turn_loop::wait_reply_cancel(reply_token) => return,
+                r = tokio::time::timeout(
+                    Duration::from_millis(800),
+                    llm::embed(&embed_ep, &embed_texts),
+                ) => r.ok().and_then(|r| r.ok()).and_then(|mut v| v.pop()),
+            }
+        }
         _ => None,
     };
+    if !turn_ok(epoch, reply_token) {
+        return;
+    }
     let (memory_block, history) = {
         let conn = db.lock().unwrap();
         memory::build_context(&conn, &cfg, query_vec.as_deref())
     };
 
-    const NO_AI_RULES: &str = "\n\n【硬性底线】只输出你直接在聊天框里打出来的字：不写括号动作/旁白/内心戏，不用列表/标题/Markdown，不复述对方的话，不说客套客服话。一条能说清就只发一条，不用凑条数；多条用单独一行 ~ 分隔。";
+    const CHAT_SCENE: &str = "\n\n【聊天场景】你正在微信上和很熟的朋友聊天，不是客服答疑，也不要解释自己是在角色扮演。像真人发微信那样：短、口语、少用空格；对方说得少你就回得少。";
+    const NO_AI_RULES: &str = "\n\n【回复格式】只输出你直接在聊天框里打出来的字：不写括号动作/旁白/内心戏，不用列表/标题/Markdown，不复述对方的话，不说客套客服话。\n【少用空格·分条发】不要用空格代替标点或把两句话塞进同一条气泡；想表达两句就拆成两条，用单独一行 ~ 分隔。日常回复尽量分成 2 条气泡（例如一句回应 + 一句补充/吐槽），只有确实只有一句很短的话时才发 1 条。";
+    let user_chars = user_query.as_ref().map(|q| q.chars().count()).unwrap_or(0);
+    let length_rule = match user_chars {
+        0..=15 => "对方这条很短：总共不超过 20 字，尽量分 2 条气泡（每句一条）；别主动展开新话题。",
+        16..=60 => "对方这条中等：总共不超过 50 字，分 2 条气泡发，少用空格。",
+        _ => "对方这条较长或问题较多：总共不超过 90 字，分 2~3 条气泡发；除非对方明确要求详细解释。",
+    };
 
     let mut system = persona::load_persona();
+    system.push_str(CHAT_SCENE);
     system.push_str(NO_AI_RULES);
     system.push_str(&memory_block);
     system.push_str("\n\n");
     system.push_str(tools::tool_prompt());
+    system.push_str(&tools::sticker_prompt(&state::data_dir()));
     if let Some(m) = motivation {
-        let label = if origin == Origin::User { "本轮回复提示" } else { "这次主动开口的念头" };
-        system.push_str(&format!("\n\n【{label}】{m}（参考即可，别把这个提示本身照抄出来）\n"));
+        system.push_str(&format!("\n\n【本轮回复提示】{m}（参考即可，别把这个提示本身照抄出来）"));
     }
+    system.push_str(&format!("\n\n【本轮长度要求】{length_rule}\n"));
 
     let mut messages = vec![llm::ChatMsg::system(system)];
     messages.extend(history);
@@ -262,20 +335,32 @@ pub async fn run_turn(
     let mut bubble_index = 0usize;
     let mut last_text = String::new();
     let mut spoken: Vec<String> = Vec::new();
+    let mut assistant_msgs: Vec<(i64, String)> = Vec::new();
 
-    for _round in 0..6 {
-        let (text, action_seg, next_index) = stream_round(
+    // Up to 6 tool rounds plus one final answer round.
+    for round in 0..7 {
+        if !turn_ok(epoch, reply_token) {
+            return;
+        }
+        let allow_action = round < 6;
+        let (text, action_seg, next_index, mut bubbles, cancelled) = stream_round(
             &app,
             &db,
-            origin,
             &cfg.chat_endpoint(),
             messages.clone(),
             cfg.temperature_f(),
             bubble_index,
             turn_id,
+            epoch,
+            reply_token,
+            allow_action,
         )
         .await;
+        if cancelled {
+            return;
+        }
         bubble_index = next_index;
+        assistant_msgs.append(&mut bubbles);
         if !text.is_empty() {
             spoken.push(text.clone());
             last_text = text.clone();
@@ -283,15 +368,57 @@ pub async fn run_turn(
         match action_seg {
             Some(seg) => {
                 if let Some((action, params)) = tools::parse_action(&seg) {
+                    if action == "send_sticker" {
+                        let dir = state::data_dir();
+                        let wanted = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        if let Some(file) = tools::resolve_sticker(&dir, wanted) {
+                            let content = format!("[[sticker:{file}]]");
+                            let ts = chrono::Utc::now().timestamp_millis();
+                            {
+                                let conn = db.lock().unwrap();
+                                if !turn_ok(epoch, reply_token) {
+                                    return;
+                                }
+                                db::add_message(&conn, "assistant", "user", &content, ts);
+                            }
+                            events::emit_typing(&app, true);
+                            events::emit_bubble(&app, &content, bubble_index, "user", true, turn_id);
+                            spoken.push("发了一个表情包".to_string());
+                            last_text = "[发了一个表情包]".to_string();
+                            break;
+                        }
+                        let names = tools::list_stickers(&dir).join("、");
+                        let hint = if names.is_empty() {
+                            "当前没有可用表情包".to_string()
+                        } else {
+                            format!("可用表情包：{names}")
+                        };
+                        crate::logs::write("warn", "聊天", format!("表情包不存在：{wanted}"), hint.clone());
+                        messages.push(llm::ChatMsg::assistant(seg.clone()));
+                        messages.push(llm::ChatMsg::user(format!(
+                            "【工具失败】表情包「{wanted}」不存在，{hint}。请从列表里重新选，或直接用文字回复。"
+                        )));
+                        continue;
+                    }
                     let label = tools::label_for(&action, &params);
-                    events::emit_action(&app, &label);
                     let ts = chrono::Utc::now().timestamp_millis();
                     {
                         let conn = db.lock().unwrap();
-                        db::add_message(&conn, "tool", origin.as_str(), &label, ts);
+                        if !turn_ok(epoch, reply_token) {
+                            return;
+                        }
+                        db::add_message(&conn, "tool", "user", &label, ts);
                     }
+                    events::emit_action(&app, &label);
                     messages.push(llm::ChatMsg::assistant(seg.clone()));
-                    let result = tools::execute(&action, &params, &state::data_dir(), &db).await;
+                    let data_dir = state::data_dir();
+                    let result = tokio::select! {
+                        _ = turn_loop::wait_reply_cancel(reply_token) => return,
+                        r = tools::execute(&action, &params, &data_dir, &db) => r,
+                    };
+                    if !turn_ok(epoch, reply_token) {
+                        return;
+                    }
                     match result {
                         Ok(r) => {
                             let short: String = r.chars().take(1500).collect();
@@ -311,6 +438,10 @@ pub async fn run_turn(
         }
     }
 
+    if !turn_ok(epoch, reply_token) {
+        return;
+    }
+
     if cfg.msg_toast_on() && !spoken.is_empty() {
         use tauri_plugin_notification::NotificationExt;
         let joined = spoken.join(" ");
@@ -326,12 +457,17 @@ pub async fn run_turn(
     {
         let now = chrono::Utc::now().timestamp_millis().to_string();
         let conn = db.lock().unwrap();
+        if !turn_ok(epoch, reply_token) {
+            return;
+        }
         db::set_meta(&conn, "last_interaction", &now);
-        db::set_meta(&conn, "last_ai_spoke", &now);
+        if !spoken.is_empty() {
+            db::set_meta(&conn, "last_ai_spoke", &now);
+        }
     }
     let db_c = db.clone();
     let cfg_c = cfg.clone();
     tauri::async_runtime::spawn(async move {
-        memory::update_memory(db_c, cfg_c, user_for_memory, last_text).await;
+        memory::update_memory(db_c, cfg_c, user_msgs, assistant_msgs, user_for_memory, last_text).await;
     });
 }

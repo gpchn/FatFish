@@ -21,19 +21,27 @@ use tauri::{
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_notification::init())
         .manage(AppState::new())
         .setup(|app| {
             logs::init(app.handle().clone());
             let (db_arc, busy_arc) = {
                 let state = app.state::<AppState>();
-                {
-                    let conn = state.db.lock().unwrap();
-                    db::init(&conn).map_err(|e| format!("db init failed: {e}"))?;
-                }
                 (state.db.clone(), state.busy.clone())
             };
             persona::ensure_default_persona_file();
+            let stickers = state::data_dir().join("stickers");
+            let _ = std::fs::create_dir_all(&stickers);
+            let sticker_readme = stickers.join("README.txt");
+            if !sticker_readme.exists() {
+                let _ = std::fs::write(
+                    &sticker_readme,
+                    "把表情包图片（png / jpg / jpeg / gif / webp）放进这个 stickers 文件夹，大肥鱼就可以用它们代替文字回复。文件名就是表情包名，例如 无语.png、开心.gif。",
+                );
+            }
 
             // ---- System tray ----
             let open = MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
@@ -98,6 +106,7 @@ pub fn run() {
             commands::test_connection,
             commands::on_window_focused,
             commands::open_settings,
+            commands::read_sticker,
             commands::clear_chat_history,
             logs::get_logs,
             logs::clear_logs,

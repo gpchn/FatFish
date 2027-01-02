@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import avatarUrl from "../assets/avatar.png";
 import userAvatarUrl from "../assets/user-avatar.png";
 import ChatInfoPanel from "./ChatInfoPanel";
+import { handleWindowDragMouseDown, readSticker } from "../lib/tauri";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
 
@@ -16,12 +17,11 @@ export type ThemeMode = "light" | "dark";
 
 interface Props {
   messages: DisplayMsg[];
-  busy: boolean;
   typing: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSend: (text: string) => void;
-  onTyping: () => void;
+  onTyping: (active: boolean) => void;
   onOpenSettings: () => void;
   onClearLocal: () => void;
 }
@@ -65,7 +65,84 @@ function RailButton({
   );
 }
 
+const STICKER_PREFIX = "[[sticker:";
+
+function parseSticker(content: string): string | null {
+  if (content.startsWith(STICKER_PREFIX) && content.endsWith("]]")) {
+    return content.slice(STICKER_PREFIX.length, -2) || null;
+  }
+  return null;
+}
+
+const stickerCache = new Map<string, Promise<string>>();
+
+function loadStickerUrl(name: string): Promise<string> {
+  let p = stickerCache.get(name);
+  if (!p) {
+    p = readSticker(name).then((bytes) => {
+      const ext = name.split(".").pop()?.toLowerCase() ?? "";
+      const mime =
+        ext === "gif" ? "image/gif" :
+        ext === "webp" ? "image/webp" :
+        ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/png";
+      return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }));
+    });
+    p.catch(() => stickerCache.delete(name));
+    stickerCache.set(name, p);
+  }
+  return p;
+}
+
+function StickerImage({ name }: { name: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadStickerUrl(name)
+      .then((u) => {
+        if (alive) setUrl(u);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [name]);
+  if (failed) {
+    return <span className="text-xs text-[var(--wx-muted)]">[表情包加载失败: {name}]</span>;
+  }
+  if (!url) {
+    return <span className="text-xs text-[var(--wx-muted)]">[表情包]</span>;
+  }
+  return (
+    <img
+      src={url}
+      alt={name}
+      draggable={false}
+      className="max-h-36 max-w-36 rounded-[4px] object-contain select-none"
+    />
+  );
+}
+
 function Bubble({ role, content }: { role: DisplayRole; content: string }) {
+  const sticker = parseSticker(content);
+  if (sticker && (role === "assistant" || role === "user")) {
+    return (
+      <div className="msg-in flex items-start justify-start gap-3 px-5">
+        {role === "assistant" && (
+          <img
+            src={avatarUrl}
+            alt="对方头像"
+            draggable={false}
+            className="h-10 w-10 shrink-0 rounded-[5px] bg-white object-cover select-none"
+          />
+        )}
+        <StickerImage name={sticker} />
+      </div>
+    );
+  }
+
   if (role === "tool" || role === "error") {
     return (
       <div className="flex justify-center px-10 py-0.5">
@@ -223,6 +300,7 @@ export default function ChatView({
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : undefined;
   const preview = useMemo(() => {
     if (!lastMsg) return "";
+    if (parseSticker(lastMsg.content)) return "[表情包]";
     return lastMsg.content.replace(/\s+/g, " ").slice(0, 22);
   }, [lastMsg]);
 
@@ -240,6 +318,7 @@ export default function ChatView({
     const t = input.trim();
     if (!t) return;
     setInput("");
+    onTyping(false);
     onSend(t);
   }
 
@@ -259,11 +338,11 @@ export default function ChatView({
     >
       {/* 0. Custom frameless window bar (pin / minimize / maximize / close) */}
       <div
-        data-tauri-drag-region
+        onMouseDown={handleWindowDragMouseDown}
         className="flex h-[30px] shrink-0 items-center justify-between pl-3 pr-0 select-none"
         style={{ background: "var(--wx-chat)" }}
       >
-        <span data-tauri-drag-region className="text-[11px] text-[var(--wx-muted)]">
+        <span className="text-[11px] text-[var(--wx-muted)]">
           {""}
         </span>
         <div className="flex h-full items-center">
@@ -551,7 +630,7 @@ export default function ChatView({
               value={input}
               onChange={(e) => {
                 setInput(e.target.value);
-                if (e.target.value.trim()) onTyping();
+                onTyping(e.target.value.trim() !== "");
               }}
               onKeyDown={onKeyDown}
               rows={2}

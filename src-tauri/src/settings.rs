@@ -84,7 +84,7 @@ impl AppConfig {
             self.msg_toast_enabled = "0".into();
         }
         if self.quiet_seconds.trim().is_empty() {
-            self.quiet_seconds = "3".into();
+            self.quiet_seconds = "1".into();
         }
         if self.max_collect_seconds.trim().is_empty() {
             self.max_collect_seconds = "18".into();
@@ -184,8 +184,8 @@ impl AppConfig {
     }
 
     pub fn quiet_ms(&self) -> i64 {
-        let v = self.quiet_seconds.trim().parse::<f64>().unwrap_or(3.0);
-        (v.clamp(1.0, 15.0) * 1000.0) as i64
+        let v = self.quiet_seconds.trim().parse::<f64>().unwrap_or(1.0);
+        (v.clamp(0.5, 15.0) * 1000.0) as i64
     }
 
     pub fn max_collect_ms(&self) -> i64 {
@@ -221,5 +221,49 @@ impl AppConfig {
             fallback
         };
         (parse(&self.night_start, 0), parse(&self.night_end, 480))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        db::init(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn defaults_and_save_roundtrip() {
+        let conn = test_conn();
+        let cfg = AppConfig::load(&conn);
+        assert_eq!(cfg.chat_temperature, "0.9");
+        assert_eq!(cfg.quiet_ms(), 1000);
+        assert_eq!(cfg.max_collect_ms(), 18000);
+        assert_eq!(cfg.daily_budget(), 200_000);
+        assert!(cfg.autonomy_on());
+
+        let mut saved = cfg.clone();
+        saved.chat_model = "demo-model".into();
+        saved.save(&conn);
+        assert_eq!(AppConfig::load(&conn).chat_model, "demo-model");
+    }
+
+    #[test]
+    fn config_values_are_clamped_and_parsed() {
+        let mut cfg = AppConfig::default();
+        cfg.quiet_seconds = "999".into();
+        cfg.max_collect_seconds = "1".into();
+        cfg.min_interval = "2".into();
+        cfg.daily_token_budget = "-5".into();
+        cfg.night_start = "22:30".into();
+        cfg.night_end = "07:15".into();
+        assert_eq!(cfg.quiet_ms(), 15000);
+        assert_eq!(cfg.max_collect_ms(), 5000);
+        assert_eq!(cfg.min_interval_mins(), 10);
+        assert_eq!(cfg.daily_budget(), 0);
+        assert_eq!(cfg.night_range(), (22 * 60 + 30, 7 * 60 + 15));
+        assert_eq!(cfg.interest_list(), Vec::<String>::new());
     }
 }

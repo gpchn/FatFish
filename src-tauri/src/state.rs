@@ -28,10 +28,8 @@ impl AppState {
     pub fn new() -> Self {
         let dir = data_dir();
         let db_path = dir.join("fatfish.db");
-        let conn = Connection::open(&db_path).unwrap_or_else(|e| {
-            eprintln!("FatFish: cannot open db {db_path:?}: {e}");
-            Connection::open_in_memory().expect("open in-memory sqlite")
-        });
+        let conn = Connection::open(&db_path)
+            .unwrap_or_else(|e| panic!("无法打开数据库 {db_path:?}：{e}"));
         crate::db::init(&conn).expect("init sqlite schema");
         Self {
             db: Arc::new(Mutex::new(conn)),

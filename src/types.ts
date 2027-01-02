@@ -55,21 +55,3 @@ export interface ConfigInput {
   max_collect_seconds?: string;
 }
 
-export interface BubbleEvent {
-  role: "assistant";
-  text: string;
-  bubble_index: number;
-  origin: string;
-}
-
-export interface TypingEvent {
-  typing: boolean;
-}
-
-export interface ActionEvent {
-  text: string;
-}
-
-export interface ErrorEvent {
-  message: string;
-}

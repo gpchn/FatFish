@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{llm, memory, settings::AppConfig, AppState};
 
@@ -17,22 +17,22 @@ pub fn send_message(state: State<'_, AppState>, text: String) -> Result<(), Stri
     }
 
     let ts = chrono::Utc::now().timestamp_millis();
-    {
+    let id = {
         let conn = state.db.lock().unwrap();
-        db_add(&conn, &text, ts);
-    }
+        db_add(&conn, &text, ts)
+    };
     // Hand over to turn-taking loop (collect burst -> judge reply/wait/silent).
-    crate::turn_loop::push_user(text, ts);
+    crate::turn_loop::push_user(text, ts, id);
     Ok(())
 }
 
 #[tauri::command]
-pub fn notify_user_typing() {
-    crate::turn_loop::push_typing();
+pub fn notify_user_typing(typing: bool) {
+    crate::turn_loop::push_typing(typing);
 }
 
-fn db_add(conn: &rusqlite::Connection, text: &str, ts: i64) {
-    crate::db::add_message(conn, "user", "user", text, ts);
+fn db_add(conn: &rusqlite::Connection, text: &str, ts: i64) -> i64 {
+    crate::db::add_message(conn, "user", "user", text, ts)
 }
 
 #[tauri::command]
@@ -48,13 +48,15 @@ pub fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-pub fn save_config(state: State<'_, AppState>, cfg: AppConfig) -> Result<(), String> {
+pub fn save_config(state: State<'_, AppState>, app: AppHandle, cfg: AppConfig) -> Result<(), String> {
     let mut cfg = cfg;
     if cfg.chat_temperature.trim().is_empty() {
         cfg.chat_temperature = "0.9".into();
     }
     let conn = state.db.lock().unwrap();
     cfg.save(&conn);
+    drop(conn);
+    let _ = app.emit("config:changed", ());
     Ok(())
 }
 
@@ -76,7 +78,7 @@ pub async fn test_connection(kind: String, cfg: AppConfig) -> Result<String, Str
                 &cfg.chat_endpoint(),
                 &[llm::ChatMsg::user("只回复两个字：收到")],
                 0.3,
-                Some(20),
+                None,
             )
             .await?;
             Ok("聊天模型连接成功".into())
@@ -96,12 +98,20 @@ pub fn on_window_focused(app: AppHandle, state: State<'_, AppState>) {
 
 #[tauri::command]
 pub fn clear_chat_history(state: State<'_, AppState>) -> Result<(), String> {
+    crate::turn_loop::clear();
     let conn = state.db.lock().unwrap();
     conn.execute("DELETE FROM messages", [])
         .map_err(|e| e.to_string())?;
     conn.execute("DELETE FROM message_embeddings", [])
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn read_sticker(name: String) -> Result<Vec<u8>, String> {
+    let dir = crate::state::data_dir();
+    let file = crate::tools::resolve_sticker(&dir, &name).ok_or_else(|| "表情包不存在".to_string())?;
+    std::fs::read(dir.join("stickers").join(file)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

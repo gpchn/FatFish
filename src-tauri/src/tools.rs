@@ -1,11 +1,16 @@
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
+static FILE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Built-in whitelist tool prompt. External network is read-only; local storage in data dir.
 pub fn tool_prompt() -> &'static str {
@@ -27,7 +32,7 @@ pub fn tool_prompt() -> &'static str {
 规则：需要工具时才输出纯 JSON（不要写其他话）。工具结果会由系统返回；工具失败或没有数据时必须如实承认，绝不允许编造新闻、数字、链接或结果。翻译、算术、写短句等你自己就能做，别调工具。"#
 }
 
-const ACTIONS: [&str; 13] = [
+const ACTIONS: [&str; 14] = [
     "web_search",
     "fetch_page",
     "hot_list",
@@ -41,7 +46,50 @@ const ACTIONS: [&str; 13] = [
     "write_diary",
     "read_diary",
     "manage_interest",
+    "send_sticker",
 ];
+
+const STICKER_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+pub fn list_stickers(data_dir: &Path) -> Vec<String> {
+    let mut files: Vec<String> = std::fs::read_dir(data_dir.join("stickers"))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    let ext = Path::new(&name).extension()?.to_string_lossy().to_lowercase();
+                    if STICKER_EXTS.contains(&ext.as_str()) { Some(name) } else { None }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files.truncate(80);
+    files
+}
+
+pub fn resolve_sticker(data_dir: &Path, name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return None;
+    }
+    let lower = name.to_lowercase();
+    list_stickers(data_dir)
+        .into_iter()
+        .find(|f| f == name || f.to_lowercase() == lower)
+}
+
+pub fn sticker_prompt(data_dir: &Path) -> String {
+    let list = list_stickers(data_dir);
+    if list.is_empty() {
+        "\n\n【表情包】当前 data\\stickers 文件夹里没有可用表情包，不要调用 send_sticker。".into()
+    } else {
+        format!(
+            "\n\n【表情包】你可以用表情包代替文字回复，或补充情绪。可用表情包（name 填文件名）：{}。\n调用格式：{{\"action\":\"send_sticker\",\"name\":\"文件名\"}}。只输出这一个 JSON，不要附带其它文字；发完就结束本轮，不要再输出气泡。不确定选哪个就正常打字回复。",
+            list.join("、")
+        )
+    }
+}
 
 pub fn parse_action(text: &str) -> Option<(String, Value)> {
     let trimmed = text
@@ -78,6 +126,7 @@ pub fn label_for(action: &str, v: &Value) -> String {
         "write_diary" => "写日记".to_string(),
         "read_diary" => "读日记".to_string(),
         "manage_interest" => "管理兴趣".to_string(),
+        "send_sticker" => format!("发表情包 {}", v.get("name").and_then(Value::as_str).unwrap_or("")),
         _ => action.to_string(),
     }
 }
@@ -89,20 +138,96 @@ fn s_field<'a>(v: &'a Value, key: &str) -> &'a str {
 fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36 FatFish/0.1")
         .build()
         .unwrap_or_default()
 }
 
-async fn get_text(url: &str) -> Result<String, String> {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast())
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4() {
+                return is_public_ip(IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg[0] & 0xfe00) == 0xfc00
+                || (seg[0] & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
+async fn validate_public_url(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw).map_err(|e| format!("链接无效：{e}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
         return Err("仅允许 http/https 链接".into());
     }
-    let resp = http_client().get(url).send().await.map_err(|e| format!("请求失败：{e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("返回 HTTP {}", resp.status().as_u16()));
+    let host = url.host_str().ok_or("链接缺少主机名")?.to_string();
+    let port = url.port_or_known_default().unwrap_or(80);
+    let addrs = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|e| format!("域名解析失败：{e}"))?;
+    let mut any = false;
+    for addr in addrs {
+        any = true;
+        if !is_public_ip(addr.ip()) {
+            return Err("仅允许访问公网地址".into());
+        }
     }
-    resp.text().await.map_err(|e| format!("读取响应失败：{e}"))
+    if !any {
+        return Err("域名解析结果为空".into());
+    }
+    Ok(url)
+}
+
+async fn get_text(url: &str) -> Result<String, String> {
+    let client = http_client();
+    let mut current = validate_public_url(url).await?;
+    for _ in 0..5 {
+        let resp = client
+            .get(current.clone())
+            .send()
+            .await
+            .map_err(|e| format!("请求失败：{e}"))?;
+        let status = resp.status();
+        if status.is_redirection() {
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or("重定向缺少地址")?;
+            let next = current.join(loc).map_err(|e| format!("重定向地址无效：{e}"))?;
+            current = validate_public_url(next.as_str()).await?;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!("返回 HTTP {}", status.as_u16()));
+        }
+        let mut stream = resp.bytes_stream();
+        let mut buf: Vec<u8> = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| format!("读取响应失败：{e}"))?;
+            if buf.len() + chunk.len() > MAX_FETCH_BYTES {
+                let take = MAX_FETCH_BYTES - buf.len();
+                buf.extend_from_slice(&chunk[..take]);
+                break;
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        return Ok(String::from_utf8_lossy(&buf).into_owned());
+    }
+    Err("重定向次数过多".into())
 }
 
 async fn get_json(url: &str) -> Result<Value, String> {
@@ -111,15 +236,34 @@ async fn get_json(url: &str) -> Result<Value, String> {
 }
 
 fn load_json<T: Default + DeserializeOwned>(path: &Path) -> T {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let Ok(s) = std::fs::read_to_string(path) else {
+        return T::default();
+    };
+    match serde_json::from_str::<T>(&s) {
+        Ok(v) => v,
+        Err(e) => {
+            // Keep the damaged file instead of silently overwriting it on the next save.
+            let backup = path.with_extension(format!(
+                "corrupt-{}.json",
+                chrono::Local::now().format("%Y%m%d-%H%M%S")
+            ));
+            let _ = std::fs::rename(path, &backup);
+            crate::logs::write(
+                "error",
+                "工具",
+                format!("本地数据文件损坏，已备份为 {}", backup.display()),
+                format!("{}：{e}", path.display()),
+            );
+            T::default()
+        }
+    }
 }
 
 fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let s = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    std::fs::write(path, s).map_err(|e| e.to_string())
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, s).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
 // ---------- Local stores (inside data dir) ----------
@@ -156,6 +300,7 @@ pub fn due_reminders(data_dir: &Path) -> Vec<Reminder> {
 }
 
 pub fn mark_reminder_done(data_dir: &Path, id: u64) {
+    let _lock = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = data_dir.join("reminders.json");
     let mut list: Vec<Reminder> = load_json(&path);
     for r in &mut list {
@@ -215,6 +360,10 @@ async fn execute_inner(
         "write_diary" => write_diary(data_dir, s_field(v, "title"), s_field(v, "text")),
         "read_diary" => read_diary(data_dir, s_field(v, "date")),
         "manage_interest" => manage_interest(db, v),
+        "send_sticker" => match resolve_sticker(data_dir, s_field(v, "name")) {
+            Some(f) => Ok(format!("已发送表情包 {f}")),
+            None => Err(format!("表情包不存在：{}", s_field(v, "name"))),
+        },
         _ => Err(format!("不支持的工具：{action}")),
     }
 }
@@ -329,21 +478,23 @@ fn xml_tag_text(block: &str, tag: &str) -> Option<String> {
     let after_open = &block[s..];
     let gt = after_open.find('>')?;
     let close_tag = format!("</{tag}>");
-    let end = after_open.find(&close_tag)?;
-    let mut inner = after_open[gt + 1..end].trim().to_string();
-    if inner.starts_with("<![CDATA[") && inner.ends_with("]]>") {
-        inner = inner[9..inner.len() - 3].to_string();
-    }
-    // Atom feed <link href="..."/>
-    if inner.is_empty() {
-        if let Some(h) = after_open.find("href=\"") {
-            let rem = &after_open[h + 6..];
-            if let Some(q) = rem.find('"') {
-                inner = rem[..q].to_string();
+    if let Some(end) = after_open.find(&close_tag) {
+        if end > gt {
+            let mut inner = after_open[gt + 1..end].trim().to_string();
+            if inner.starts_with("<![CDATA[") && inner.ends_with("]]>") {
+                inner = inner[9..inner.len() - 3].to_string();
+            }
+            if !inner.is_empty() {
+                return Some(inner);
             }
         }
     }
-    Some(inner)
+    // Atom feed <link href="..."/> (self-closing, no </link>)
+    let open_seg = &after_open[..gt];
+    let h = open_seg.find("href=\"")?;
+    let rem = &open_seg[h + 6..];
+    let q = rem.find('"')?;
+    Some(rem[..q].to_string())
 }
 
 async fn weather(city: &str) -> Result<String, String> {
@@ -439,6 +590,7 @@ async fn currency_rate(from: &str, to: &str) -> Result<String, String> {
 }
 
 fn manage_reminder(data_dir: &Path, v: &Value) -> Result<String, String> {
+    let _lock = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = data_dir.join("reminders.json");
     let mut list: Vec<Reminder> = load_json(&path);
     match s_field(v, "op") {
@@ -482,6 +634,7 @@ fn manage_reminder(data_dir: &Path, v: &Value) -> Result<String, String> {
 }
 
 fn manage_note(data_dir: &Path, v: &Value) -> Result<String, String> {
+    let _lock = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = data_dir.join("notes.json");
     let mut list: Vec<NoteItem> = load_json(&path);
     match s_field(v, "op") {
@@ -524,6 +677,7 @@ fn manage_note(data_dir: &Path, v: &Value) -> Result<String, String> {
 }
 
 fn ledger(data_dir: &Path, v: &Value) -> Result<String, String> {
+    let _lock = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = data_dir.join("ledger.json");
     let mut list: Vec<LedgerEntry> = load_json(&path);
     match s_field(v, "op") {

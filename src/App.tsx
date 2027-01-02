@@ -14,8 +14,10 @@ import {
   notifyWindowFocused,
   notifyTyping,
   openSettingsWindow,
+  handleWindowDragMouseDown,
 } from "./lib/tauri";
 import type { MessageRow } from "./types";
+import { reactionDelayMs, typingDurationMs } from "./lib/timing";
 
 interface QueuedItem {
   role: DisplayRole;
@@ -24,11 +26,6 @@ interface QueuedItem {
 
 const IS_SETTINGS_WINDOW =
   new URLSearchParams(window.location.search).get("window") === "settings";
-
-function typingDurationMs(text: string): number {
-  const chars = Array.from(text).length;
-  return Math.min(2800, Math.max(550, 260 + chars * 115));
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -59,7 +56,7 @@ function SettingsWindowRoot() {
   return (
     <div className={`flex h-full flex-col ${theme === "dark" ? "wx-dark" : "wx-light"}`}>
       <div
-        data-tauri-drag-region
+        onMouseDown={handleWindowDragMouseDown}
         className="flex h-8 shrink-0 items-center justify-end pr-2 select-none"
         style={{ background: "var(--wx-chat)" }}
       >
@@ -85,7 +82,6 @@ function SettingsWindowRoot() {
 
 export default function App() {
   const [messages, setMessages] = useState<DisplayMsg[]>([]);
-  const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false);
   const theme = useThemeSync();
 
@@ -97,6 +93,9 @@ export default function App() {
   const runningTurnRef = useRef(false);
   const busyRef = useRef(false);
   const inFlightRef = useRef<{ item: QueuedItem; startMs: number; durMs: number } | null>(null);
+  const typingRef = useRef(false);
+  const typingStartedAtRef = useRef(0);
+  const reactionEndsAtRef = useRef(0);
 
   // turn_id based correlation: bubbles/done older than minLiveTurnId are ignored.
   const curTurnIdRef = useRef(0);
@@ -110,6 +109,13 @@ export default function App() {
     });
   }, []);
 
+  const setTypingSafe = useCallback((v: boolean) => {
+    if (typingRef.current !== v) {
+      typingRef.current = v;
+      setTyping(v);
+    }
+  }, []);
+
   const pump = useCallback(() => {
     if (runningTurnRef.current) return;
     runningTurnRef.current = true;
@@ -119,34 +125,64 @@ export default function App() {
           const item = queueRef.current[0];
           if (!item) {
             if (doneRef.current) {
-              setTyping(false);
+              reactionEndsAtRef.current = 0;
+              typingStartedAtRef.current = 0;
+              setTypingSafe(false);
               busyRef.current = false;
-              setBusy(false);
               doneRef.current = false;
               break;
             }
-            setTyping(false);
-            await sleep(100);
+            // Reading pause is over: show "typing" while the model is still generating.
+            if (
+              !typingRef.current &&
+              typingStartedAtRef.current === 0 &&
+              reactionEndsAtRef.current > 0 &&
+              Date.now() >= reactionEndsAtRef.current
+            ) {
+              reactionEndsAtRef.current = 0;
+              typingStartedAtRef.current = Date.now();
+              setTypingSafe(true);
+            }
+            await sleep(60);
             continue;
           }
 
           if (item.role !== "assistant") {
             queueRef.current.shift();
-            setTyping(false);
             setMessages((ms) => [...ms, { role: item.role, content: item.content, ts: Date.now() }]);
             continue;
           }
 
+          // Read/reaction pause before the first typed bubble.
+          if (!typingRef.current && typingStartedAtRef.current === 0) {
+            if (reactionEndsAtRef.current === 0) {
+              reactionEndsAtRef.current = Date.now() + reactionDelayMs(0);
+            }
+            const wait = reactionEndsAtRef.current - Date.now();
+            if (wait > 0) {
+              setTypingSafe(false);
+              await sleep(wait);
+              if (queueRef.current[0] !== item) continue;
+            }
+            reactionEndsAtRef.current = 0;
+            typingStartedAtRef.current = Date.now();
+            setTypingSafe(true);
+          }
+
           const dur = typingDurationMs(item.content);
-          inFlightRef.current = { item, startMs: Date.now(), durMs: dur };
-          setTyping(true);
-          await sleep(dur);
-          setTyping(false);
+          const startedAt = typingStartedAtRef.current || Date.now();
+          inFlightRef.current = { item, startMs: startedAt, durMs: dur };
+          const remaining = startedAt + dur - Date.now();
+          if (remaining > 0) await sleep(remaining);
           inFlightRef.current = null;
 
           if (queueRef.current[0] === item) {
             queueRef.current.shift();
             setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
+            // Keep "typing" alive between bubbles or while waiting for the next one.
+            reactionEndsAtRef.current = 0;
+            typingStartedAtRef.current = Date.now();
+            setTypingSafe(true);
           }
         }
       } finally {
@@ -154,7 +190,7 @@ export default function App() {
         runningTurnRef.current = false;
       }
     })();
-  }, []);
+  }, [setTypingSafe]);
 
   const enqueue = useCallback(
     (item: QueuedItem) => {
@@ -167,9 +203,47 @@ export default function App() {
   useEffect(() => {
     if (IS_SETTINGS_WINDOW) return;
     let cancelled = false;
+    let ready = false;
+    const pending: Array<() => void> = [];
+    const run = (fn: () => void) => {
+      if (ready) fn();
+      else pending.push(fn);
+    };
     const unsubs: Array<() => void> = [];
 
     (async () => {
+      const regs = await Promise.all([
+        listenTurnStart((id) => {
+          if (!cancelled) curTurnIdRef.current = Math.max(curTurnIdRef.current, id);
+        }),
+        listenBubble((e) =>
+          run(() => {
+            if (e.turn_id < minLiveTurnIdRef.current) return;
+            curTurnIdRef.current = Math.max(curTurnIdRef.current, e.turn_id);
+            enqueue({ role: "assistant", content: e.text });
+          })
+        ),
+        listenAction((e) => run(() => enqueue({ role: "tool", content: e.text }))),
+        listenError((e) =>
+          run(() => {
+            queueRef.current.push({ role: "error", content: e.message });
+            pump();
+          })
+        ),
+        listenDone((turnId) =>
+          run(() => {
+            if (turnId < minLiveTurnIdRef.current) return;
+            doneRef.current = true;
+            pump();
+          })
+        ),
+      ]);
+      if (cancelled) {
+        regs.forEach((f) => f());
+        return;
+      }
+      unsubs.push(...regs);
+
       try {
         const initial: MessageRow[] = await listMessages(500);
         if (cancelled) return;
@@ -185,33 +259,9 @@ export default function App() {
       } catch {
         /* ignore */
       }
-
-      const regs = await Promise.all([
-        listenTurnStart((id) => {
-          if (!cancelled) curTurnIdRef.current = Math.max(curTurnIdRef.current, id);
-        }),
-        listenBubble((e) => {
-          if (cancelled || e.turn_id < minLiveTurnIdRef.current) return;
-          curTurnIdRef.current = Math.max(curTurnIdRef.current, e.turn_id);
-          enqueue({ role: "assistant", content: e.text });
-        }),
-        listenAction((e) => {
-          if (!cancelled) enqueue({ role: "tool", content: e.text });
-        }),
-        listenError((e) => {
-          if (!cancelled) {
-            queueRef.current.push({ role: "error", content: e.message });
-            pump();
-          }
-        }),
-        listenDone((turnId) => {
-          if (cancelled || turnId < minLiveTurnIdRef.current) return;
-          doneRef.current = true;
-          pump();
-        }),
-      ]);
-      if (cancelled) regs.forEach((f) => f());
-      else unsubs.push(...regs);
+      if (cancelled) return;
+      ready = true;
+      pending.splice(0).forEach((fn) => fn());
     })();
 
     return () => {
@@ -230,11 +280,16 @@ export default function App() {
   }, []);
 
   const lastTypeSentRef = useRef(0);
-  const handleTyping = useCallback(() => {
+  const handleTyping = useCallback((active: boolean) => {
+    if (!active) {
+      lastTypeSentRef.current = 0;
+      notifyTyping(false).catch(() => {});
+      return;
+    }
     const now = Date.now();
-    if (now - lastTypeSentRef.current > 1200) {
+    if (now - lastTypeSentRef.current > 800) {
       lastTypeSentRef.current = now;
-      notifyTyping().catch(() => {});
+      notifyTyping(true).catch(() => {});
     }
   }, []);
 
@@ -242,12 +297,13 @@ export default function App() {
     queueRef.current = [];
     doneRef.current = true;
     minLiveTurnIdRef.current = curTurnIdRef.current + 1;
+    reactionEndsAtRef.current = 0;
+    typingStartedAtRef.current = 0;
     setMessages([]);
-    setTyping(false);
-    setBusy(false);
+    setTypingSafe(false);
     busyRef.current = false;
     pump();
-  }, [pump]);
+  }, [pump, setTypingSafe]);
 
   const handleSend = useCallback(
     async (text: string) => {
@@ -270,8 +326,18 @@ export default function App() {
       }
       doneRef.current = false;
       busyRef.current = true;
-      setBusy(true);
-      setTyping(false);
+      const chatChars = Array.from(t).length;
+      if (typingRef.current) {
+        // User interrupted while the AI was already typing: keep the indicator visible smoothly.
+        reactionEndsAtRef.current = 0;
+        typingStartedAtRef.current = Date.now();
+        setTypingSafe(true);
+      } else {
+        // Read/reaction pause: indicator stays off briefly after receiving the message.
+        typingStartedAtRef.current = 0;
+        reactionEndsAtRef.current = Date.now() + reactionDelayMs(chatChars);
+        setTypingSafe(false);
+      }
       setMessages((ms) => [...ms, { role: "user", content: t, ts: Date.now() }]);
       pump();
 
@@ -280,12 +346,12 @@ export default function App() {
       } catch (e) {
         queueRef.current = [];
         doneRef.current = true;
+        setTypingSafe(false);
         setMessages((ms) => [...ms, { role: "error", content: String(e), ts: Date.now() }]);
         busyRef.current = false;
-        setBusy(false);
       }
     },
-    [pump]
+    [pump, setTypingSafe]
   );
 
   if (IS_SETTINGS_WINDOW) {
@@ -296,7 +362,6 @@ export default function App() {
     <div className={`h-full ${themeLocal === "dark" ? "wx-dark" : "wx-light"}`}>
       <ChatView
         messages={messages}
-        busy={busy}
         typing={typing}
         theme={themeLocal}
         onToggleTheme={toggleTheme}

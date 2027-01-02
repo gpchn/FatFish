@@ -32,12 +32,6 @@ export default function LogViewer() {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     (async () => {
-      try {
-        const initial = await getLogs(400);
-        if (!cancelled) setLogs(initial);
-      } catch {
-        /* ignore */
-      }
       const u = await listen<LogEntry>("log:new", (ev) => {
         if (cancelled) return;
         const entry = ev.payload;
@@ -47,8 +41,23 @@ export default function LogViewer() {
           return next.length > 800 ? next.slice(next.length - 800) : next;
         });
       });
-      if (cancelled) u();
-      else unlisten = u;
+      if (cancelled) {
+        u();
+        return;
+      }
+      unlisten = u;
+      try {
+        const initial = await getLogs(400);
+        if (cancelled) return;
+        setLogs((prev) => {
+          const byId = new Map<number, LogEntry>();
+          for (const e of initial) byId.set(e.id, e);
+          for (const e of prev) byId.set(e.id, e);
+          return [...byId.values()].sort((a, b) => a.id - b.id).slice(-800);
+        });
+      } catch {
+        /* ignore */
+      }
     })();
     return () => {
       cancelled = true;

@@ -5,6 +5,61 @@ use crate::db;
 use crate::llm::{self, ChatMsg};
 use crate::settings::AppConfig;
 
+fn human_gap(ms: i64) -> String {
+    let sec = (ms.max(0)) / 1000;
+    if sec < 60 {
+        "不到1分钟".into()
+    } else if sec < 3600 {
+        format!("{}分钟", sec / 60)
+    } else if sec < 86400 {
+        let h = sec / 3600;
+        let m = (sec % 3600) / 60;
+        if m == 0 { format!("{h}小时") } else { format!("{h}小时{m}分钟") }
+    } else {
+        let d = sec / 86400;
+        let h = (sec % 86400) / 3600;
+        if h == 0 { format!("{d}天") } else { format!("{d}天{h}小时") }
+    }
+}
+
+fn display_content(content: &str) -> String {
+    if let Some(rest) = content.strip_prefix("[[sticker:") {
+        if let Some(name) = rest.strip_suffix("]]") {
+            return format!("[发了一个表情包：{name}]");
+        }
+    }
+    content.to_string()
+}
+
+fn relative_day_label(ts: i64) -> String {
+    let Some(dt) = chrono::DateTime::from_timestamp_millis(ts) else {
+        return "之前".into();
+    };
+    let dt = dt.with_timezone(&chrono::Local);
+    let today = chrono::Local::now().date_naive();
+    let days = (today - dt.date_naive()).num_days();
+    match days {
+        0 => "今天".into(),
+        1 => "昨天".into(),
+        d if d > 1 && d < 30 => format!("{d}天前"),
+        _ => dt.format("%Y-%m-%d").to_string(),
+    }
+}
+
+fn clock_label(ts: i64) -> String {
+    let Some(dt) = chrono::DateTime::from_timestamp_millis(ts) else {
+        return "时间未知".into();
+    };
+    let dt = dt.with_timezone(&chrono::Local);
+    let today = chrono::Local::now().date_naive();
+    let days = (today - dt.date_naive()).num_days();
+    match days {
+        0 => format!("今天 {}", dt.format("%H:%M")),
+        1 => format!("昨天 {}", dt.format("%H:%M")),
+        _ => dt.format("%m-%d %H:%M").to_string(),
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct MessageView {
     pub id: i64,
@@ -74,9 +129,10 @@ pub fn build_context(
     let start = non_tool.len().saturating_sub(16);
     let mut history = Vec::new();
     for r in &non_tool[start..] {
+        let content = display_content(&r.content);
         match r.role.as_str() {
-            "user" => history.push(ChatMsg::user(r.content.clone())),
-            "assistant" => history.push(ChatMsg::assistant(r.content.clone())),
+            "user" => history.push(ChatMsg::user(content)),
+            "assistant" => history.push(ChatMsg::assistant(content)),
             _ => {}
         }
     }
@@ -97,25 +153,68 @@ pub fn build_context(
         scored_facts.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         fact_lines = scored_facts.into_iter().take(6).map(|(_, t)| t).collect();
 
-        let mut scored_msgs: Vec<(f32, String)> = Vec::new();
+        let mut scored_msgs: Vec<(f32, String, i64)> = Vec::new();
         for m in db::embedded_messages(conn, 200) {
             let sim = cosine(qv, &bytes_to_vec(&m.embedding));
             if sim > 0.3 {
-                scored_msgs.push((0.75 * sim + 0.25 * recency_score(m.ts, now), m.content));
+                scored_msgs.push((0.75 * sim + 0.25 * recency_score(m.ts, now), m.content, m.ts));
             }
         }
         scored_msgs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        memory_lines = scored_msgs.into_iter().take(5).map(|(_, t)| t).collect();
+        memory_lines = scored_msgs
+            .into_iter()
+            .take(5)
+            .map(|(_, t, ts)| format!("[{}] {}", relative_day_label(ts), t))
+            .collect();
     }
 
     if fact_lines.is_empty() {
         fact_lines = db::all_facts(conn).into_iter().take(5).map(|f| f.content).collect();
+    } else if query_vec.is_some() {
+        // Keep a few slots for facts that never got an embedding (e.g. embedding API failed).
+        for f in db::all_facts(conn) {
+            if fact_lines.len() >= 6 {
+                break;
+            }
+            if f.embedding.is_none() && !fact_lines.contains(&f.content) {
+                fact_lines.push(f.content);
+            }
+        }
     }
 
     let mut block = format!(
         "\n\n【当前时间】{}\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M")
     );
+    if let Some(last) = db::get_meta_i64(conn, "last_interaction") {
+        if last > 0 && now > last {
+            block.push_str(&format!("【上次互动】{}前\n", human_gap(now - last)));
+        }
+    }
+    if let Some(first) = non_tool.get(start) {
+        if first.ts > 0 {
+            block.push_str(&format!("【这段对话开始于】{}\n", clock_label(first.ts)));
+        }
+    }
+
+    // Compact timeline: lets the model feel gaps without polluting message roles.
+    if !non_tool[start..].is_empty() {
+        block.push_str("\n【最近聊天节奏（仅用于感知时间间隔，不要把时间标记写进回复）】\n");
+        let mut prev_ts: Option<i64> = None;
+        for r in &non_tool[start..] {
+            if let Some(prev) = prev_ts {
+                let gap = (r.ts - prev).max(0);
+                if gap >= 10 * 60_000 {
+                    block.push_str(&format!("（隔了{}）\n", human_gap(gap)));
+                }
+            }
+            let who = if r.role == "user" { "对方" } else { "大肥鱼" };
+            let snippet: String = display_content(&r.content).chars().take(50).collect();
+            block.push_str(&format!("[{}] {}：{}\n", clock_label(r.ts), who, snippet));
+            prev_ts = Some(r.ts);
+        }
+    }
+
     if !fact_lines.is_empty() {
         block.push_str("\n【你记住的关于对方的事】\n");
         for f in &fact_lines {
@@ -125,16 +224,19 @@ pub fn build_context(
     if !memory_lines.is_empty() {
         block.push_str("\n【与现在话题相关的过往片段】\n");
         for m in &memory_lines {
-            block.push_str(&format!("- {}\n", m.chars().take(120).collect::<String>()));
+            block.push_str(&format!("- {}\n", m.chars().take(130).collect::<String>()));
         }
     }
     (block, history)
 }
 
 /// Background task after a turn: extract facts + store embeddings.
+#[allow(clippy::too_many_arguments)]
 pub async fn update_memory(
     db_arc: std::sync::Arc<std::sync::Mutex<Connection>>,
     cfg: AppConfig,
+    user_msgs: Vec<(i64, String)>,
+    assistant_msgs: Vec<(i64, String)>,
     user_text: String,
     assistant_text: String,
 ) {
@@ -150,7 +252,7 @@ pub async fn update_memory(
             ChatMsg::user(&prompt),
         ],
         0.2,
-        Some(400),
+        None,
     )
     .await
     {
@@ -189,34 +291,17 @@ pub async fn update_memory(
         }
     }
 
-    // Message embeddings (paired with rows just written).
-    if !user_text.trim().is_empty() {
-        let texts = vec![user_text.clone(), assistant_text.clone()];
+    // Message embeddings for the exact rows written this turn.
+    let mut pairs: Vec<(i64, String)> = Vec::new();
+    pairs.extend(user_msgs);
+    pairs.extend(assistant_msgs);
+    pairs.retain(|(_, t)| !t.trim().is_empty());
+    if !pairs.is_empty() {
+        let texts: Vec<String> = pairs.iter().map(|(_, t)| t.clone()).collect();
         if let Ok(embs) = llm::embed(&cfg.embed_endpoint(), &texts).await {
             let conn = db_arc.lock().unwrap();
-            let uid: Option<i64> = conn
-                .query_row(
-                    "SELECT id FROM messages WHERE role='user' AND content=?1 ORDER BY id DESC LIMIT 1",
-                    rusqlite::params![user_text],
-                    |r| r.get(0),
-                )
-                .ok();
-            if let Some(id) = uid {
-                if let Some(e0) = embs.first() {
-                    db::store_message_embedding(&conn, id, &vec_to_bytes(e0));
-                }
-            }
-            if let Some(e1) = embs.get(1) {
-                let aid: Option<i64> = conn
-                    .query_row(
-                        "SELECT id FROM messages WHERE role='assistant' AND content=?1 ORDER BY id DESC LIMIT 1",
-                        rusqlite::params![assistant_text],
-                        |r| r.get(0),
-                    )
-                    .ok();
-                if let Some(id) = aid {
-                    db::store_message_embedding(&conn, id, &vec_to_bytes(e1));
-                }
+            for ((id, _), emb) in pairs.iter().zip(embs.iter()) {
+                db::store_message_embedding(&conn, *id, &vec_to_bytes(emb));
             }
         }
     }
@@ -252,4 +337,40 @@ pub fn extract_json_object(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        db::init(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn build_context_prefers_similar_fact_and_keeps_unembedded() {
+        let conn = test_conn();
+        db::insert_fact(&conn, "用户喜欢猫", Some(&vec_to_bytes(&[1.0, 0.0])));
+        db::insert_fact(&conn, "用户住在上海", None);
+        let cfg = AppConfig::default();
+        let (block, _) = build_context(&conn, &cfg, Some(&[1.0, 0.0]));
+        assert!(block.contains("用户喜欢猫"));
+        assert!(block.contains("用户住在上海"));
+    }
+
+    #[test]
+    fn human_gap_formats_units() {
+        assert_eq!(human_gap(30_000), "不到1分钟");
+        assert_eq!(human_gap(120_000), "2分钟");
+        assert_eq!(human_gap(5_400_000), "1小时30分钟");
+        assert_eq!(human_gap(90_000_000), "1天1小时");
+    }
+
+    #[test]
+    fn extract_json_object_ignores_braces_in_strings() {
+        let raw = r#"前缀 {"a":"}","b":1} 后缀"#;
+        assert_eq!(extract_json_object(raw).as_deref(), Some(r#"{"a":"}","b":1}"#));
+    }
 }

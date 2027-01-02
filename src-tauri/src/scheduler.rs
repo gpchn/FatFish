@@ -14,6 +14,20 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Run background model/tool work, aborting quickly when the user is waiting for a reply.
+async fn cancelable<T, F: std::future::Future<Output = T>>(fut: F) -> Option<T> {
+    tokio::pin!(fut);
+    loop {
+        if crate::turn_loop::is_user_pending() {
+            return None;
+        }
+        tokio::select! {
+            out = &mut fut => return Some(out),
+            _ = tokio::time::sleep(Duration::from_millis(150)) => {}
+        }
+    }
+}
+
 fn est_tokens(chars: usize) -> i64 {
     (chars as i64 / 2).max(1)
 }
@@ -149,6 +163,15 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
             crate::logs::write("info", "自主生活", "本轮跳过自主探索：今日自主 token 预算已用完", format!("每日预算上限 {}", cfg.daily_budget()));
             continue;
         }
+        if crate::turn_loop::is_user_pending() {
+            continue;
+        }
+
+        // Everything below (including seed-topic selection) holds the generation lock.
+        if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+            continue;
+        }
+        let _guard = BusyGuard(busy.clone());
 
         // Choose topic from real interest list, else from recent chat.
         let mut topics = cfg.interest_list();
@@ -172,7 +195,7 @@ pub async fn main_loop(app: AppHandle, db: Arc<Mutex<Connection>>, busy: Arc<Ato
             format!("开始一轮自主生活：话题「{topic}」（今日剩余预算约 {} token）", budget_left(&db, cfg.daily_budget())),
             format!("当前兴趣清单：{}\n本次选中：{topic}", topics.join("、")),
         );
-        run_life_activity(&app, &db, &busy, &cfg, &topic).await;
+        run_life_activity(&app, &db, &cfg, &topic).await;
     }
 }
 
@@ -189,13 +212,16 @@ async fn pick_seed_topic(db: &Arc<Mutex<Connection>>, cfg: &settings::AppConfig)
     let prompt = format!(
         "从下面的真实聊天记录里，挑出 1~3 个真实存在、适合持续了解资讯的兴趣话题（如“数码科技”“新能源汽车”这种宽泛真实领域），只输出逗号分隔的话题词，不要其他字。如果没有合适话题就只输出：科技数码\n\n{recent}"
     );
-    let r = llm::chat_complete(
+    let prompt_chars = prompt.chars().count();
+    let r = cancelable(llm::chat_complete(
         &cfg.reflect_endpoint(),
         &[llm::ChatMsg::user(prompt)],
         0.5,
-        Some(60),
-    )
-    .await.ok()?;
+        None,
+    ))
+    .await?
+    .ok()?;
+    add_budget_used(db, est_tokens(prompt_chars + r.chars().count()));
     let clean: String = r.lines().next().unwrap_or("").trim().to_string();
     if clean.is_empty() { None } else { Some(clean) }
 }
@@ -205,15 +231,9 @@ async fn pick_seed_topic(db: &Arc<Mutex<Connection>>, cfg: &settings::AppConfig)
 async fn run_life_activity(
     app: &AppHandle,
     db: &Arc<Mutex<Connection>>,
-    busy: &Arc<AtomicBool>,
     cfg: &settings::AppConfig,
     topic: &str,
 ) {
-    if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return;
-    }
-    let _guard = BusyGuard(busy.clone());
-
     let system = format!(
         "你现在有一段属于自己的空闲时间，像一个人休息时会干的事：去了解自己感兴趣的真实世界话题。\n\
          这次你选的话题是：「{topic}」。\n\
@@ -237,18 +257,34 @@ async fn run_life_activity(
     let mut action_labels: Vec<String> = Vec::new();
     let mut used_chars: usize = 0;
     let mut final_text = String::new();
+    let mut cancelled = false;
 
     for _round in 0..5 {
-        let r = llm::chat_complete(&cfg.chat_endpoint(), &messages, 0.7, Some(900)).await;
+        if crate::turn_loop::is_user_pending() {
+            cancelled = true;
+            break;
+        }
+        let r = cancelable(llm::chat_complete(&cfg.chat_endpoint(), &messages, 0.7, None)).await;
         let reply = match r {
-            Ok(t) => t,
-            Err(_) => break,
+            Some(Ok(t)) => t,
+            Some(Err(_)) => break,
+            None => {
+                cancelled = true;
+                break;
+            }
         };
         used_chars += messages.iter().map(|m| m.content.chars().count()).sum::<usize>() + reply.chars().count();
 
         if let Some((action, params)) = tools::parse_action(&reply) {
             let label = tools::label_for(&action, &params);
-            let result = tools::execute(&action, &params, &state::data_dir(), db).await;
+            let data_dir = state::data_dir();
+            let result = match cancelable(tools::execute(&action, &params, &data_dir, db)).await {
+                Some(r) => r,
+                None => {
+                    cancelled = true;
+                    break;
+                }
+            };
             action_labels.push(label);
             messages.push(llm::ChatMsg::assistant(&reply));
             let body = match result {
@@ -265,6 +301,15 @@ async fn run_life_activity(
 
     let tokens_used = est_tokens(used_chars);
     add_budget_used(db, tokens_used);
+    if cancelled {
+        crate::logs::write(
+            "info",
+            "自主生活",
+            format!("自主探索被用户消息打断（已用 ~{tokens_used}tok）"),
+            String::new(),
+        );
+        return;
+    }
 
     let summary = if action_labels.is_empty() {
         format!("自己空闲时想了想「{topic}」（未查到新内容）")
@@ -311,7 +356,9 @@ async fn run_life_activity(
         }
         {
             let conn = db.lock().unwrap();
-            db::set_meta(&conn, "last_proactive", &now_ms().to_string());
+            let now = now_ms().to_string();
+            db::set_meta(&conn, "last_proactive", &now);
+            db::set_meta(&conn, "last_ai_spoke", &now);
         }
         if cfg.msg_toast_on() {
             let body: String = bubbles.join(" ").chars().take(140).collect();
@@ -363,13 +410,14 @@ pub async fn autonomous_turn(
         "你现在主动给对方发一句很短的话（10~25字，像真人微信随口一句，别用“在吗”“最近怎么样”这种客套开场）。只写这句话本身，不加引号和括号。\n{}",
         persona::load_persona()
     );
-    let r = llm::chat_complete(
+    let r = cancelable(llm::chat_complete(
         &cfg.reflect_endpoint(),
         &[llm::ChatMsg::user(prompt)],
         0.9,
-        Some(80),
-    )
+        None,
+    ))
     .await;
+    let Some(r) = r else { return; };
 
     add_budget_used(db, est_tokens(400));
     if let Ok(text) = r {
@@ -377,9 +425,11 @@ pub async fn autonomous_turn(
         if !clean.is_empty() {
             {
                 let conn = db.lock().unwrap();
+                let now = now_ms().to_string();
                 db::add_message(&conn, "assistant", "focused", &clean, now_ms());
-                db::set_meta(&conn, "last_proactive", &now_ms().to_string());
-                db::set_meta(&conn, "last_focus_greet", &now_ms().to_string());
+                db::set_meta(&conn, "last_proactive", &now);
+                db::set_meta(&conn, "last_ai_spoke", &now);
+                db::set_meta(&conn, "last_focus_greet", &now);
             }
             let tid = events::alloc_turn_id();
             events::emit_turn_start(app, tid);
