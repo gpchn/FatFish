@@ -17,7 +17,7 @@ import {
   handleWindowDragMouseDown,
 } from "./lib/tauri";
 import type { MessageRow } from "./types";
-import { reactionDelayMs, typingDurationMs } from "./lib/timing";
+import { interBubbleGapMs, reactionDelayMs, typingDurationMs } from "./lib/timing";
 
 interface QueuedItem {
   role: DisplayRole;
@@ -179,10 +179,12 @@ export default function App() {
           if (queueRef.current[0] === item) {
             queueRef.current.shift();
             setMessages((ms) => [...ms, { role: "assistant", content: item.content, ts: Date.now() }]);
-            // Keep "typing" alive between bubbles or while waiting for the next one.
-            reactionEndsAtRef.current = 0;
-            typingStartedAtRef.current = Date.now();
-            setTypingSafe(true);
+            // Pause between bubbles: indicator briefly turns off, then appears again for the next sentence.
+            if (queueRef.current.length > 0 || !doneRef.current) {
+              typingStartedAtRef.current = 0;
+              reactionEndsAtRef.current = Date.now() + interBubbleGapMs();
+              setTypingSafe(false);
+            }
           }
         }
       } finally {

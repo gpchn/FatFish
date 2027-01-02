@@ -311,22 +311,25 @@ async fn run_life_activity(
         return;
     }
 
-    let summary = if action_labels.is_empty() {
-        format!("自己空闲时想了想「{topic}」（未查到新内容）")
+    let header = if action_labels.is_empty() {
+        format!("刚才闲着琢磨了下「{topic}」，没查到啥新东西")
     } else {
-        let shown: Vec<&str> = action_labels.iter().take(3).map(|s| s.as_str()).collect();
-        format!(
-            "自己研究了下「{topic}」：{}{}",
-            shown.join("；"),
-            if action_labels.len() > 3 { format!(" 等 {} 个动作", action_labels.len()) } else { String::new() }
-        )
+        format!("刚才闲着翻了翻「{topic}」")
     };
 
     {
         let conn = db.lock().unwrap();
-        db::add_message(&conn, "tool", "proactive", &summary, now_ms());
+        db::add_message(&conn, "tool", "proactive", &header, now_ms());
+        if !action_labels.is_empty() {
+            for label in &action_labels {
+                db::add_message(&conn, "tool", "proactive", label, now_ms());
+            }
+        }
     }
-    events::emit_action(app, &summary);
+    events::emit_action(app, &header);
+    for label in &action_labels {
+        events::emit_action(app, label);
+    }
     let is_silent = final_text.to_uppercase().starts_with("SILENT") || final_text.is_empty();
     crate::logs::write(
         "info",

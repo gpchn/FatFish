@@ -107,6 +107,58 @@ pub fn clear_chat_history(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+const AVATAR_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+#[derive(serde::Serialize)]
+pub struct UserAvatar {
+    pub bytes: Vec<u8>,
+    pub ext: String,
+}
+
+#[tauri::command]
+pub fn get_user_avatar() -> Option<UserAvatar> {
+    let dir = crate::state::data_dir();
+    for ext in AVATAR_EXTS {
+        let path = dir.join(format!("avatar.{ext}"));
+        if path.exists() {
+            if let Ok(bytes) = std::fs::read(&path) {
+                return Some(UserAvatar { bytes, ext: ext.to_string() });
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub fn clear_user_avatar() {
+    let dir = crate::state::data_dir();
+    for ext in AVATAR_EXTS {
+        let _ = std::fs::remove_file(dir.join(format!("avatar.{ext}")));
+    }
+}
+
+#[tauri::command]
+pub fn save_user_avatar(bytes: Vec<u8>, ext: String) -> Result<(), String> {
+    let ext = ext.trim().trim_start_matches('.').to_lowercase();
+    if !AVATAR_EXTS.contains(&ext.as_str()) {
+        return Err("仅支持 png / jpg / jpeg / gif / webp 图片".into());
+    }
+    if bytes.is_empty() || bytes.len() > 5 * 1024 * 1024 {
+        return Err("图片为空或过大（上限 5MB）".into());
+    }
+    let dir = crate::state::data_dir();
+    for old in AVATAR_EXTS {
+        if old != ext {
+            let _ = std::fs::remove_file(dir.join(format!("avatar.{old}")));
+        }
+    }
+    let tmp = dir.join(format!("avatar.{ext}.tmp"));
+    let target = dir.join(format!("avatar.{ext}"));
+    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn read_sticker(name: String) -> Result<Vec<u8>, String> {
     let dir = crate::state::data_dir();

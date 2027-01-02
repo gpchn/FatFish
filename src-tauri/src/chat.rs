@@ -67,6 +67,76 @@ fn is_separator(line: &str) -> bool {
     t == "~" || t == "～"
 }
 
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF)
+}
+
+/// Deterministic fallback when the model still packs two sentences into one bubble
+/// using spaces or sentence punctuation instead of `~`.
+fn split_bubble(text: &str) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let mut pieces: Vec<String> = Vec::new();
+
+    // Split by sentence punctuation / newlines first.
+    let mut cur = String::new();
+    for c in trimmed.chars() {
+        if c == '\n' {
+            let t = cur.trim();
+            if !t.is_empty() {
+                pieces.push(t.to_string());
+            }
+            cur.clear();
+            continue;
+        }
+        cur.push(c);
+        if matches!(c, '。' | '！' | '？' | '!' | '?') {
+            let t = cur.trim();
+            if !t.is_empty() {
+                pieces.push(t.to_string());
+            }
+            cur.clear();
+        }
+    }
+    let rest = cur.trim();
+    if !rest.is_empty() {
+        pieces.push(rest.to_string());
+    }
+
+    // Then split CJK clauses separated by ASCII / full-width spaces.
+    let mut expanded: Vec<String> = Vec::new();
+    for piece in pieces {
+        let chars: Vec<char> = piece.chars().collect();
+        let mut start = 0usize;
+        for i in 0..chars.len() {
+            if (chars[i] == ' ' || chars[i] == '\u{3000}') && i > start && i + 1 < chars.len() {
+                if is_cjk(chars[i - 1]) && is_cjk(chars[i + 1]) {
+                    let part: String = chars[start..i].iter().collect();
+                    let t = part.trim();
+                    if !t.is_empty() {
+                        expanded.push(t.to_string());
+                    }
+                    start = i + 1;
+                }
+            }
+        }
+        let tail: String = chars[start..].iter().collect();
+        let t = tail.trim();
+        if !t.is_empty() {
+            expanded.push(t.to_string());
+        }
+    }
+
+    // Keep it to at most 3 bubbles; fold the rest back into the last one without spaces.
+    if expanded.len() > 3 {
+        let tail: String = expanded.split_off(2).concat();
+        expanded.push(tail);
+    }
+    expanded
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +157,14 @@ mod tests {
         assert_eq!(got.len(), 2, "expected 2 bubbles, got {:?}", got);
         assert_eq!(got[0], "哼，又来了");
         assert_eq!(got[1], "才不是担心你");
+    }
+
+    #[test]
+    fn fallback_splits_spaces_and_sentences() {
+        assert_eq!(split_bubble("没忙 瘫着呢 咋"), vec!["没忙", "瘫着呢", "咋"]);
+        assert_eq!(split_bubble("你吃了吗？我刚下班"), vec!["你吃了吗？", "我刚下班"]);
+        assert_eq!(split_bubble("iPhone 15 怎么样"), vec!["iPhone 15 怎么样"]);
+        assert_eq!(split_bubble("哼，又来了~才不是担心你"), vec!["哼，又来了~才不是担心你"]);
     }
 
     #[test]
@@ -164,27 +242,29 @@ async fn stream_round(
                 continue;
             }
         }
-        last_text = seg.clone();
-        events::emit_typing(app, true);
-        let ts = chrono::Utc::now().timestamp_millis();
-        let id = {
-            let conn = db.lock().unwrap();
-            if !turn_ok(epoch, reply_token) {
-                task.abort();
-                return (String::new(), None, index, bubbles, true);
+        for part in split_bubble(&seg) {
+            last_text = part.clone();
+            events::emit_typing(app, true);
+            let ts = chrono::Utc::now().timestamp_millis();
+            let id = {
+                let conn = db.lock().unwrap();
+                if !turn_ok(epoch, reply_token) {
+                    task.abort();
+                    return (String::new(), None, index, bubbles, true);
+                }
+                db::add_message(&conn, "assistant", "user", &part, ts)
+            };
+            bubbles.push((id, part.clone()));
+            events::emit_bubble(app, &part, index, "user", true, turn_id);
+            index += 1;
+            // Short pacing gap so bubbles feel human without adding noticeable lag.
+            tokio::select! {
+                _ = turn_loop::wait_reply_cancel(reply_token) => {
+                    task.abort();
+                    return (String::new(), None, index, bubbles, true);
+                }
+                _ = tokio::time::sleep(Duration::from_millis(250)) => {}
             }
-            db::add_message(&conn, "assistant", "user", &seg, ts)
-        };
-        bubbles.push((id, seg.clone()));
-        events::emit_bubble(app, &seg, index, "user", true, turn_id);
-        index += 1;
-        // Short pacing gap so bubbles feel human without adding noticeable lag.
-        tokio::select! {
-            _ = turn_loop::wait_reply_cancel(reply_token) => {
-                task.abort();
-                return (String::new(), None, index, bubbles, true);
-            }
-            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
         }
     }
 
@@ -203,21 +283,21 @@ async fn stream_round(
         return (String::new(), None, index, bubbles, false);
     }
 
-    // If the model ignored `~` and produced one long paragraph, emit it as a single bubble.
+    // If the model ignored `~`, split its paragraph deterministically.
     if index == bubble_index_start && pending_action.is_none() {
-        let tail = full_raw.trim().to_string();
-        if !tail.is_empty() {
-            last_text = tail.clone();
+        for part in split_bubble(full_raw.trim()) {
+            last_text = part.clone();
+            events::emit_typing(app, true);
             let ts = chrono::Utc::now().timestamp_millis();
             let id = {
                 let conn = db.lock().unwrap();
                 if !turn_ok(epoch, reply_token) {
                     return (String::new(), None, index, bubbles, true);
                 }
-                db::add_message(&conn, "assistant", "user", &tail, ts)
+                db::add_message(&conn, "assistant", "user", &part, ts)
             };
-            bubbles.push((id, tail.clone()));
-            events::emit_bubble(app, &tail, index, "user", true, turn_id);
+            bubbles.push((id, part.clone()));
+            events::emit_bubble(app, &part, index, "user", true, turn_id);
             index += 1;
         }
     }
@@ -309,12 +389,12 @@ pub async fn run_turn(
     };
 
     const CHAT_SCENE: &str = "\n\n【聊天场景】你正在微信上和很熟的朋友聊天，不是客服答疑，也不要解释自己是在角色扮演。像真人发微信那样：短、口语、少用空格；对方说得少你就回得少。";
-    const NO_AI_RULES: &str = "\n\n【回复格式】只输出你直接在聊天框里打出来的字：不写括号动作/旁白/内心戏，不用列表/标题/Markdown，不复述对方的话，不说客套客服话。\n【少用空格·分条发】不要用空格代替标点或把两句话塞进同一条气泡；想表达两句就拆成两条，用单独一行 ~ 分隔。日常回复尽量分成 2 条气泡（例如一句回应 + 一句补充/吐槽），只有确实只有一句很短的话时才发 1 条。";
+    const NO_AI_RULES: &str = "\n\n【回复格式】只输出你直接在聊天框里打出来的字：不写括号动作/旁白/内心戏，不用列表/标题/Markdown，不复述对方的话，不说客套客服话。\n【少用空格·分条发】不要用空格断句或把两句话塞进同一条气泡；想表达两句就拆成两条，用单独一行 ~ 分隔。\n【表达多样】别固定套路：不要每轮都“接一句 + 补一句吐槽”，也别反复用同一个开头、句尾或口头禅。根据当下心情自然变换：有时只回一句短评，有时反问或接梗，有时先吐槽再回答，有时只发表情包，有时直接说事。";
     let user_chars = user_query.as_ref().map(|q| q.chars().count()).unwrap_or(0);
     let length_rule = match user_chars {
-        0..=15 => "对方这条很短：总共不超过 20 字，尽量分 2 条气泡（每句一条）；别主动展开新话题。",
-        16..=60 => "对方这条中等：总共不超过 50 字，分 2 条气泡发，少用空格。",
-        _ => "对方这条较长或问题较多：总共不超过 90 字，分 2~3 条气泡发；除非对方明确要求详细解释。",
+        0..=15 => "对方这条很短：总共不超过 20 字，1~2 条气泡均可，别主动展开新话题。",
+        16..=60 => "对方这条中等：总共不超过 50 字，1~2 条气泡，按自然语气分句。",
+        _ => "对方这条较长或问题较多：总共不超过 90 字，2~3 条气泡；除非对方明确要求详细解释。",
     };
 
     let mut system = persona::load_persona();

@@ -95,6 +95,19 @@ export const clearChatHistory = (): Promise<void> =>
 export const readSticker = (name: string): Promise<number[]> =>
   invoke("read_sticker", { name });
 
+export interface UserAvatarData {
+  bytes: number[];
+  ext: string;
+}
+
+export const getUserAvatar = (): Promise<UserAvatarData | null> =>
+  invoke("get_user_avatar");
+
+export const saveUserAvatar = (bytes: number[], ext: string): Promise<void> =>
+  invoke("save_user_avatar", { bytes, ext });
+
+export const clearUserAvatar = (): Promise<void> => invoke("clear_user_avatar");
+
 export interface LogEntry {
   id: number;
   ts: number;

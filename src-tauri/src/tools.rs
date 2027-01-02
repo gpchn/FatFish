@@ -113,20 +113,46 @@ pub fn parse_action(text: &str) -> Option<(String, Value)> {
 
 pub fn label_for(action: &str, v: &Value) -> String {
     match action {
-        "fetch_page" => format!("抓取网页 {}", v.get("url").and_then(Value::as_str).unwrap_or("")),
-        "web_search" => format!("搜索：{}", v.get("query").and_then(Value::as_str).unwrap_or("")),
-        "hot_list" => format!("看热榜：{}", v.get("platform").and_then(Value::as_str).unwrap_or("")),
-        "rss_read" => format!("读RSS {}", v.get("url").and_then(Value::as_str).unwrap_or("")),
-        "weather" => format!("查天气 {}", v.get("city").and_then(Value::as_str).unwrap_or("")),
-        "stock_quote" => format!("查行情 {}", v.get("symbol").and_then(Value::as_str).unwrap_or("")),
-        "currency_rate" => "查汇率".to_string(),
-        "manage_reminder" => format!("提醒事项({})", v.get("op").and_then(Value::as_str).unwrap_or("")),
-        "manage_note" => format!("笔记({})", v.get("op").and_then(Value::as_str).unwrap_or("")),
-        "ledger" => format!("记账({})", v.get("op").and_then(Value::as_str).unwrap_or("")),
-        "write_diary" => "写日记".to_string(),
-        "read_diary" => "读日记".to_string(),
-        "manage_interest" => "管理兴趣".to_string(),
-        "send_sticker" => format!("发表情包 {}", v.get("name").and_then(Value::as_str).unwrap_or("")),
+        "fetch_page" => {
+            let url = v.get("url").and_then(Value::as_str).unwrap_or("");
+            if url.is_empty() { "点开一个网页看了看".to_string() } else { format!("点开这个网页看了看：{url}") }
+        }
+        "web_search" => format!("搜了下「{}」", v.get("query").and_then(Value::as_str).unwrap_or("")),
+        "hot_list" => match v.get("platform").and_then(Value::as_str).unwrap_or("") {
+            "bilibili" | "B站" => "刷了刷B站热榜".to_string(),
+            "weibo" | "微博" => "看了眼微博热搜".to_string(),
+            "zhihu" | "知乎" => "翻了翻知乎热榜".to_string(),
+            "toutiao" | "头条" => "看了下头条热榜".to_string(),
+            _ => "看了下热榜".to_string(),
+        },
+        "rss_read" => {
+            let url = v.get("url").and_then(Value::as_str).unwrap_or("");
+            if url.is_empty() { "翻了翻订阅的资讯".to_string() } else { format!("翻了翻订阅的资讯：{url}") }
+        }
+        "weather" => format!("查了下{}的天气", v.get("city").and_then(Value::as_str).unwrap_or("")),
+        "stock_quote" => format!("看了眼 {} 的行情", v.get("symbol").and_then(Value::as_str).unwrap_or("")),
+        "currency_rate" => "查了下汇率".to_string(),
+        "manage_reminder" => match v.get("op").and_then(Value::as_str).unwrap_or("") {
+            "add" => "设了个提醒".to_string(),
+            "cancel" => "取消了一个提醒".to_string(),
+            "list" => "翻了翻提醒事项".to_string(),
+            _ => "弄了下提醒事项".to_string(),
+        },
+        "manage_note" => match v.get("op").and_then(Value::as_str).unwrap_or("") {
+            "add" => "记了条笔记".to_string(),
+            "delete" => "删了条笔记".to_string(),
+            "list" => "翻了翻笔记".to_string(),
+            _ => "弄了下笔记".to_string(),
+        },
+        "ledger" => match v.get("op").and_then(Value::as_str).unwrap_or("") {
+            "add" => "记了笔账".to_string(),
+            "summary" => "看了看最近的账".to_string(),
+            _ => "弄了下账本".to_string(),
+        },
+        "write_diary" => "写了点日记".to_string(),
+        "read_diary" => "翻了翻以前的日记".to_string(),
+        "manage_interest" => "调整了下自己的兴趣清单".to_string(),
+        "send_sticker" => "发了个表情包".to_string(),
         _ => action.to_string(),
     }
 }

@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import avatarUrl from "../assets/avatar.png";
-import userAvatarUrl from "../assets/user-avatar.png";
 import ChatInfoPanel from "./ChatInfoPanel";
-import { handleWindowDragMouseDown, readSticker } from "../lib/tauri";
+import {
+  clearUserAvatar,
+  getUserAvatar,
+  handleWindowDragMouseDown,
+  readSticker,
+  saveUserAvatar,
+} from "../lib/tauri";
 
 export type DisplayRole = "user" | "assistant" | "tool" | "error";
 
@@ -28,15 +33,118 @@ interface Props {
 
 const S = 1.7;
 
-function SelfAvatar() {
+function SelfAvatar({ avatarUrl, onClick }: { avatarUrl: string; onClick?: () => void }) {
   return (
     <img
-      src={userAvatarUrl}
+      src={avatarUrl}
       alt="我的头像"
+      title="点击更换头像"
       draggable={false}
-      className="h-10 w-10 shrink-0 rounded-[5px] bg-white object-cover select-none"
+      onClick={onClick}
+      className="h-10 w-10 shrink-0 cursor-pointer rounded-[5px] bg-white object-cover select-none"
     />
   );
+}
+
+function avatarMime(ext: string): string {
+  const e = ext.toLowerCase();
+  if (e === "gif") return "image/gif";
+  if (e === "webp") return "image/webp";
+  if (e === "jpg" || e === "jpeg") return "image/jpeg";
+  return "image/png";
+}
+
+const PRESET_AVATARS = import.meta.glob(
+  "../assets/user-avatar/*.{png,jpg,jpeg,gif,webp}",
+  { eager: true, query: "?url", import: "default" }
+) as Record<string, string>;
+
+const PRESET_LIST = Object.entries(PRESET_AVATARS)
+  .map(([path, url]) => ({ name: path.split("/").pop() ?? path, url }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+const DEFAULT_AVATAR_URL =
+  PRESET_LIST.find((p) => p.name === "user-avatar.jpg")?.url ?? PRESET_LIST[0]?.url ?? "";
+
+function useUserAvatar() {
+  const [url, setUrl] = useState(DEFAULT_AVATAR_URL);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const replaceUrl = (next: string) => {
+    setUrl((prev) => {
+      if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const data = await getUserAvatar();
+        if (!alive) return;
+        if (data && data.bytes.length > 0) {
+          const blobUrl = URL.createObjectURL(
+            new Blob([new Uint8Array(data.bytes)], { type: avatarMime(data.ext) })
+          );
+          replaceUrl(blobUrl);
+          return;
+        }
+      } catch {
+        /* ignore */
+      }
+      const saved = localStorage.getItem("wx-avatar-preset");
+      const preset = PRESET_LIST.find((p) => p.name === saved);
+      if (alive && preset) replaceUrl(preset.url);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const openPicker = () => setPickerOpen(true);
+  const closePicker = () => setPickerOpen(false);
+
+  const pickPreset = async (name: string) => {
+    const preset = PRESET_LIST.find((p) => p.name === name);
+    if (!preset) return;
+    localStorage.setItem("wx-avatar-preset", name);
+    try {
+      await clearUserAvatar();
+    } catch {
+      /* ignore */
+    }
+    replaceUrl(preset.url);
+    setPickerOpen(false);
+  };
+
+  const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !file.type.startsWith("image/")) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+    try {
+      const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+      await saveUserAvatar(bytes, ext);
+      localStorage.removeItem("wx-avatar-preset");
+      replaceUrl(URL.createObjectURL(file));
+      setPickerOpen(false);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  return {
+    url,
+    openPicker,
+    closePicker,
+    pickerOpen,
+    presets: PRESET_LIST,
+    pickPreset,
+    inputRef,
+    onFileChange,
+  };
 }
 
 function RailButton({
@@ -125,7 +233,17 @@ function StickerImage({ name }: { name: string }) {
   );
 }
 
-function Bubble({ role, content }: { role: DisplayRole; content: string }) {
+function Bubble({
+  role,
+  content,
+  userAvatarUrl,
+  onAvatarClick,
+}: {
+  role: DisplayRole;
+  content: string;
+  userAvatarUrl: string;
+  onAvatarClick: () => void;
+}) {
   const sticker = parseSticker(content);
   if (sticker && (role === "assistant" || role === "user")) {
     return (
@@ -176,7 +294,7 @@ function Bubble({ role, content }: { role: DisplayRole; content: string }) {
             }}
           />
         </div>
-        <SelfAvatar />
+        <SelfAvatar avatarUrl={userAvatarUrl} onClick={onAvatarClick} />
       </div>
     );
   }
@@ -246,6 +364,16 @@ export default function ChatView({
   onClearLocal,
 }: Props) {
   const [input, setInput] = useState("");
+  const {
+    url: userAvatarUrl,
+    openPicker: pickUserAvatar,
+    closePicker,
+    pickerOpen,
+    presets: avatarPresets,
+    pickPreset,
+    inputRef: avatarInputRef,
+    onFileChange: onAvatarFileChange,
+  } = useUserAvatar();
   const [query, setQuery] = useState("");
   const [pinned, setPinned] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -414,7 +542,16 @@ export default function ChatView({
           <img
             src={userAvatarUrl}
             alt="我的头像"
-            className="mb-4 h-10 w-10 rounded-[5px] bg-white object-cover shadow-sm"
+            title="点击更换头像"
+            onClick={pickUserAvatar}
+            className="mb-4 h-10 w-10 cursor-pointer rounded-[5px] bg-white object-cover shadow-sm"
+          />
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            className="hidden"
+            onChange={(e) => void onAvatarFileChange(e)}
           />
           <div className="flex flex-col items-center gap-3">
             {/* 1. Single solid green WeChat bubble */}
@@ -610,7 +747,12 @@ export default function ChatView({
                 {showTime && (
                   <div className="text-center text-[12px] text-[var(--wx-time)]">{fmtTime(m.ts)}</div>
                 )}
-                <Bubble role={m.role} content={m.content} />
+                <Bubble
+                  role={m.role}
+                  content={m.content}
+                  userAvatarUrl={userAvatarUrl}
+                  onAvatarClick={pickUserAvatar}
+                />
               </div>
             );
           })}
@@ -721,6 +863,61 @@ export default function ChatView({
       )}
       </div>
       </div>
+
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+          onClick={closePicker}
+        >
+          <div
+            className="w-[360px] max-w-[90vw] rounded-lg border p-4 shadow-xl"
+            style={{ background: "var(--wx-chat)", borderColor: "var(--wx-border)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[14px] font-medium text-[var(--wx-text)]">更换头像</span>
+              <button
+                type="button"
+                onClick={closePicker}
+                className="text-[12px] text-[var(--wx-muted)] hover:opacity-75"
+              >
+                关闭
+              </button>
+            </div>
+            <div className="grid max-h-[240px] grid-cols-4 gap-3 overflow-y-auto">
+              {avatarPresets.map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  title={p.name}
+                  onClick={() => void pickPreset(p.name)}
+                  className="h-16 w-16 overflow-hidden rounded-[6px] border-2 transition hover:opacity-85"
+                  style={{ borderColor: p.url === userAvatarUrl ? "#07c160" : "transparent" }}
+                >
+                  <img
+                    src={p.url}
+                    alt={p.name}
+                    draggable={false}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+            <div className="mt-4 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                className="rounded-[5px] bg-[#07c160] px-4 py-1.5 text-[13px] text-white hover:bg-[#06ad56]"
+              >
+                上传自定义图片
+              </button>
+              <span className="text-[11px] text-[var(--wx-muted)]">
+                支持 png/jpg/gif/webp，≤5MB
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
